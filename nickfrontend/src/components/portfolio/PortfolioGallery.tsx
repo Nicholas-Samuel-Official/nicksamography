@@ -30,16 +30,6 @@ interface PortfolioGalleryProps {
   onCategoryChange?: (cat: CategoryType) => void;
 }
 
-const CATEGORIES: CategoryType[] = [
-  'ALL',
-  'LANDSCAPES',
-  'PORTRAITS',
-  'STREET',
-  'WILDLIFE',
-  'ARCHITECTURE',
-  'AUTOMOTIVE',
-];
-
 const renderCategoryMiniature = (category: CategoryType) => {
   switch (category) {
     case 'PORTRAITS':
@@ -148,9 +138,9 @@ export const PortfolioGallery: React.FC<PortfolioGalleryProps> = ({
           </div>
         </div>
 
-        {/* Category Filter Bar */}
-        <div className="flex items-center justify-between gap-4 mb-10 flex-wrap">
-          {activeCategory !== 'ALL' && (
+        {/* Back to Albums when inside a category */}
+        {activeCategory !== 'ALL' && (
+          <div className="mb-8">
             <button
               onClick={() => handleCategorySelect('ALL')}
               onMouseEnter={() => setCursor('link')}
@@ -160,29 +150,8 @@ export const PortfolioGallery: React.FC<PortfolioGalleryProps> = ({
               <ArrowLeft size={13} />
               <span>Albums</span>
             </button>
-          )}
-
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {CATEGORIES.map((cat) => {
-              const isActive = activeCategory === cat;
-              return (
-                <button
-                  key={cat}
-                  onClick={() => handleCategorySelect(cat)}
-                  onMouseEnter={() => setCursor('link')}
-                  onMouseLeave={resetCursor}
-                  className={`px-3.5 py-1.5 text-xs tracking-[0.1em] uppercase border transition-colors whitespace-nowrap ${
-                    isActive
-                      ? 'border-[#EAE8E3] bg-[#EAE8E3] text-[#0B0B0B] font-medium'
-                      : 'border-[#303030] bg-[#0B0B0B] text-[#999999] hover:text-[#F5F5F5] hover:border-[#F5F5F5]'
-                  }`}
-                >
-                  {cat === 'ALL' ? 'Albums' : cat}
-                </button>
-              );
-            })}
           </div>
-        </div>
+        )}
 
         {/* Outer Album Tiles: Dense Packed Bento (Zero Blank Gaps) OR Natural-Aspect Gallery Masonry */}
         <AnimatePresence mode="wait">

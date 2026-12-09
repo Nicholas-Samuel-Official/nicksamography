@@ -34,7 +34,7 @@ export const AboutSection: React.FC = () => {
             </span>
 
             <h2 className="font-serif text-3xl sm:text-4xl md:text-5xl font-medium tracking-tight text-[#0B0B0B] leading-tight mb-6">
-              Nick Samography
+              Nicholas Samuel
             </h2>
 
             <p className="text-[#2A2A2A] text-base sm:text-lg font-normal leading-relaxed max-w-xl">
