@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Mail, Menu, X } from 'lucide-react';
+import { Mail, Menu, Phone, X } from 'lucide-react';
 import { Logo } from '../brand/Logo';
 import { Magnet } from '../reactbits/Magnet';
 import { useCursor } from '../../context/CursorContext';
-import { InstagramIcon, BehanceIcon } from '../icons/SocialIcons';
+import { InstagramIcon } from '../icons/SocialIcons';
 
 interface NavbarProps {
   activeSection: string;
@@ -114,27 +114,25 @@ export const Navbar: React.FC<NavbarProps> = ({ activeSection, onNavigate }) => 
 
             <Magnet magnetStrength={0.3} padding={20}>
               <a
-                href="https://behance.net"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Behance"
-                onMouseEnter={() => setCursor('link')}
-                onMouseLeave={resetCursor}
-                className="text-neutral-400 hover:text-white transition-colors duration-300 p-2"
-              >
-                <BehanceIcon size={17} />
-              </a>
-            </Magnet>
-
-            <Magnet magnetStrength={0.3} padding={20}>
-              <a
-                href="mailto:hello@nicksamography.com"
+                href="mailto:nicholassamuel2006@gmail.com"
                 aria-label="Email Nick Samography"
                 onMouseEnter={() => setCursor('link')}
                 onMouseLeave={resetCursor}
                 className="text-neutral-400 hover:text-white transition-colors duration-300 p-2"
               >
                 <Mail size={17} strokeWidth={1.5} />
+              </a>
+            </Magnet>
+
+            <Magnet magnetStrength={0.3} padding={20}>
+              <a
+                href="tel:7604897672"
+                aria-label="Call Nick Samography"
+                onMouseEnter={() => setCursor('link')}
+                onMouseLeave={resetCursor}
+                className="text-neutral-400 hover:text-white transition-colors duration-300 p-2"
+              >
+                <Phone size={17} strokeWidth={1.5} />
               </a>
             </Magnet>
 
@@ -194,17 +192,18 @@ export const Navbar: React.FC<NavbarProps> = ({ activeSection, onNavigate }) => 
             </div>
 
             {/* Mobile Drawer Footer */}
-            <div className="pt-8 border-t border-white/10 flex flex-col gap-4">
-              <span className="text-xs text-neutral-500 tracking-wider">hello@nicksamography.com</span>
-              <div className="flex gap-6 text-neutral-400">
+            <div className="pt-8 border-t border-white/10 flex flex-col gap-3">
+              <span className="text-xs text-neutral-400 tracking-wider">nicholassamuel2006@gmail.com</span>
+              <span className="text-xs text-neutral-400 tracking-wider">7604897672 • Chennai</span>
+              <div className="flex gap-6 text-neutral-400 pt-1">
                 <a href="https://instagram.com/nicksamography" target="_blank" rel="noopener noreferrer" className="hover:text-white">
                   <InstagramIcon size={20} />
                 </a>
-                <a href="https://behance.net" target="_blank" rel="noopener noreferrer" className="hover:text-white">
-                  <BehanceIcon size={20} />
-                </a>
-                <a href="mailto:hello@nicksamography.com" className="hover:text-white">
+                <a href="mailto:nicholassamuel2006@gmail.com" className="hover:text-white">
                   <Mail size={20} />
+                </a>
+                <a href="tel:7604897672" className="hover:text-white">
+                  <Phone size={20} />
                 </a>
               </div>
             </div>

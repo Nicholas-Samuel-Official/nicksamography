@@ -226,7 +226,7 @@ export const BookingSection: React.FC<BookingSectionProps> = ({
                         onChange={(e) =>
                           setFormData({ ...formData, phone: e.target.value })
                         }
-                        placeholder="+91 98765 43210"
+                        placeholder="7604897672"
                         className="w-full bg-[#0B0B0B] border border-[#303030] focus:border-[#F5F5F5] text-[#F5F5F5] px-3.5 py-2.5 text-sm focus:outline-none transition-colors placeholder:text-[#555555]"
                       />
                     </div>

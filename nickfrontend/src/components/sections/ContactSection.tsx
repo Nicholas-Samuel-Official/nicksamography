@@ -97,25 +97,39 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                     Email
                   </span>
                   <a
-                    href="mailto:hello@nicksamography.com"
+                    href="mailto:nicholassamuel2006@gmail.com"
                     onMouseEnter={() => setCursor('link')}
                     onMouseLeave={resetCursor}
                     className="font-serif text-lg text-[#F5F5F5] hover:text-[#999999] transition-colors"
                   >
-                    hello@nicksamography.com
+                    nicholassamuel2006@gmail.com
                   </a>
                 </div>
 
                 <div>
                   <span className="text-[11px] tracking-[0.12em] text-[#999999] uppercase block mb-1">
-                    Studios
+                    Phone
                   </span>
-                  <p className="text-sm text-[#F5F5F5]">Chennai • Zurich • Tokyo</p>
+                  <a
+                    href="tel:7604897672"
+                    onMouseEnter={() => setCursor('link')}
+                    onMouseLeave={resetCursor}
+                    className="font-serif text-lg text-[#F5F5F5] hover:text-[#999999] transition-colors"
+                  >
+                    7604897672
+                  </a>
                 </div>
 
                 <div>
                   <span className="text-[11px] tracking-[0.12em] text-[#999999] uppercase block mb-1">
-                    Archive &amp; Social
+                    Location
+                  </span>
+                  <p className="text-sm text-[#F5F5F5]">Chennai, India</p>
+                </div>
+
+                <div>
+                  <span className="text-[11px] tracking-[0.12em] text-[#999999] uppercase block mb-1">
+                    Social
                   </span>
                   <div className="flex items-center gap-4 text-xs text-[#999999]">
                     <a
@@ -125,15 +139,6 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                       className="hover:text-[#F5F5F5] transition-colors"
                     >
                       @nicksamography
-                    </a>
-                    <span>•</span>
-                    <a
-                      href="https://behance.net"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="hover:text-[#F5F5F5] transition-colors"
-                    >
-                      Behance
                     </a>
                   </div>
                 </div>
