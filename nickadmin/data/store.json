@@ -1,0 +1,293 @@
+{
+  "folders": [
+    {
+      "id": "LANDSCAPES",
+      "name": "LANDSCAPES",
+      "coverImage": "http://localhost:4000/uploads/1796817489889-80718126.png"
+    },
+    {
+      "id": "PORTRAITS",
+      "name": "PORTRAITS",
+      "coverImage": "http://localhost:4000/uploads/1796817541308-c2b1c466.png"
+    },
+    {
+      "id": "STREET",
+      "name": "STREET",
+      "coverImage": "http://localhost:4000/uploads/1796817574596-9d4fe99e.png"
+    },
+    {
+      "id": "WILDLIFE",
+      "name": "WILDLIFE",
+      "coverImage": "https://images.unsplash.com/photo-1484406566174-9da000fda645?q=80&w=1800&auto=format&fit=crop"
+    },
+    {
+      "id": "ARCHITECTURE",
+      "name": "ARCHITECTURE",
+      "coverImage": "https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=1800&auto=format&fit=crop"
+    },
+    {
+      "id": "AUTOMOTIVE",
+      "name": "AUTOMOTIVE",
+      "coverImage": "https://images.unsplash.com/photo-1617788138017-80ad40651399?q=80&w=1800&auto=format&fit=crop"
+    }
+  ],
+  "photos": [
+    {
+      "id": "photo-1796817624114-a44d",
+      "title": "The beast",
+      "category": "PORTRAITS",
+      "year": "2026",
+      "location": "REC",
+      "imageUrl": "http://localhost:4000/uploads/1796817624106-b1cee8b1.jpeg",
+      "aspectRatio": "landscape",
+      "featured": true,
+      "featuredOrder": 7,
+      "description": "",
+      "exif": {
+        "camera": "Sony A1",
+        "lens": "FE 50mm f/1.2 GM",
+        "focalLength": "50mm",
+        "aperture": "f/1.4",
+        "shutterSpeed": "1/500s",
+        "iso": "100"
+      }
+    },
+    {
+      "id": "land-01",
+      "title": "Himalayan Silence",
+      "category": "LANDSCAPES",
+      "year": "2025",
+      "location": "Karakoram Range, Northern Peaks",
+      "imageUrl": "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?q=80&w=1800&auto=format&fit=crop",
+      "aspectRatio": "landscape",
+      "featured": true,
+      "featuredOrder": 1,
+      "exif": {
+        "camera": "Sony A1",
+        "lens": "FE 70-200mm f/2.8 GM OSS II",
+        "focalLength": "135mm",
+        "aperture": "f/8.0",
+        "shutterSpeed": "1/320s",
+        "iso": "100"
+      }
+    },
+    {
+      "id": "land-02",
+      "title": "Echoes of the Fjord",
+      "category": "LANDSCAPES",
+      "year": "2025",
+      "location": "Lofoten Islands, Norway",
+      "imageUrl": "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?q=80&w=1800&auto=format&fit=crop",
+      "aspectRatio": "portrait",
+      "featured": false,
+      "exif": {
+        "camera": "Sony A1",
+        "lens": "FE 24-70mm f/2.8 GM II",
+        "focalLength": "35mm",
+        "aperture": "f/5.6",
+        "shutterSpeed": "1/250s",
+        "iso": "160"
+      }
+    },
+    {
+      "id": "port-01",
+      "title": "Gaze into the Void",
+      "category": "PORTRAITS",
+      "year": "2025",
+      "location": "Berlin Studio IV",
+      "imageUrl": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=1800&auto=format&fit=crop",
+      "aspectRatio": "portrait",
+      "featured": true,
+      "featuredOrder": 2,
+      "exif": {
+        "camera": "Sony A1",
+        "lens": "FE 85mm f/1.4 GM",
+        "focalLength": "85mm",
+        "aperture": "f/1.8",
+        "shutterSpeed": "1/160s",
+        "iso": "100"
+      }
+    },
+    {
+      "id": "port-02",
+      "title": "Monochrome Serenade",
+      "category": "PORTRAITS",
+      "year": "2025",
+      "location": "Paris, France",
+      "imageUrl": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=1800&auto=format&fit=crop",
+      "aspectRatio": "portrait",
+      "featured": false,
+      "exif": {
+        "camera": "Leica M11 Monochrom",
+        "lens": "Noctilux-M 50mm f/0.95 ASPH",
+        "focalLength": "50mm",
+        "aperture": "f/1.2",
+        "shutterSpeed": "1/1000s",
+        "iso": "64"
+      }
+    },
+    {
+      "id": "street-01",
+      "title": "Golden Canyon Solitude",
+      "category": "STREET",
+      "year": "2025",
+      "location": "Manhattan 5th Avenue, NYC",
+      "imageUrl": "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?q=80&w=1800&auto=format&fit=crop",
+      "aspectRatio": "portrait",
+      "featured": true,
+      "featuredOrder": 3,
+      "exif": {
+        "camera": "Sony A1",
+        "lens": "FE 35mm f/1.4 GM",
+        "focalLength": "35mm",
+        "aperture": "f/2.8",
+        "shutterSpeed": "1/1250s",
+        "iso": "100"
+      }
+    },
+    {
+      "id": "street-02",
+      "title": "Rain Reflections in Shinjuku",
+      "category": "STREET",
+      "year": "2025",
+      "location": "Shinjuku, Tokyo",
+      "imageUrl": "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?q=80&w=1800&auto=format&fit=crop",
+      "aspectRatio": "landscape",
+      "featured": false,
+      "exif": {
+        "camera": "Fujifilm X-T5",
+        "lens": "XF 23mm f/1.4 R LM WR",
+        "focalLength": "23mm",
+        "aperture": "f/2.0",
+        "shutterSpeed": "1/160s",
+        "iso": "640"
+      }
+    },
+    {
+      "id": "wild-01",
+      "title": "The Monarch of Glencoe",
+      "category": "WILDLIFE",
+      "year": "2025",
+      "location": "Scottish Highlands",
+      "imageUrl": "https://images.unsplash.com/photo-1484406566174-9da000fda645?q=80&w=1800&auto=format&fit=crop",
+      "aspectRatio": "portrait",
+      "featured": true,
+      "featuredOrder": 4,
+      "exif": {
+        "camera": "Sony A1",
+        "lens": "FE 300mm f/2.8 GM OSS",
+        "focalLength": "300mm",
+        "aperture": "f/2.8",
+        "shutterSpeed": "1/2000s",
+        "iso": "320"
+      }
+    },
+    {
+      "id": "wild-02",
+      "title": "Silent Flight",
+      "category": "WILDLIFE",
+      "year": "2025",
+      "location": "Nordic Taiga Forest",
+      "imageUrl": "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?q=80&w=1800&auto=format&fit=crop",
+      "aspectRatio": "landscape",
+      "featured": false,
+      "exif": {
+        "camera": "Sony A1",
+        "lens": "FE 600mm f/4 GM OSS",
+        "focalLength": "600mm",
+        "aperture": "f/4.0",
+        "shutterSpeed": "1/3200s",
+        "iso": "500"
+      }
+    },
+    {
+      "id": "arch-01",
+      "title": "Monolith in Carbon",
+      "category": "ARCHITECTURE",
+      "year": "2025",
+      "location": "Copenhagen Financial District",
+      "imageUrl": "https://images.unsplash.com/photo-1513694203232-719a280e022f?q=80&w=1800&auto=format&fit=crop",
+      "aspectRatio": "portrait",
+      "featured": true,
+      "featuredOrder": 5,
+      "exif": {
+        "camera": "Hasselblad X2D 100C",
+        "lens": "XCD 21mm f/4",
+        "focalLength": "21mm",
+        "aperture": "f/8.0",
+        "shutterSpeed": "1/500s",
+        "iso": "64"
+      }
+    },
+    {
+      "id": "arch-02",
+      "title": "Curves of Concrete",
+      "category": "ARCHITECTURE",
+      "year": "2025",
+      "location": "Valencia City of Arts",
+      "imageUrl": "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?q=80&w=1800&auto=format&fit=crop",
+      "aspectRatio": "landscape",
+      "featured": false,
+      "exif": {
+        "camera": "Sony A7R V",
+        "lens": "FE 16-35mm f/2.8 GM II",
+        "focalLength": "18mm",
+        "aperture": "f/9.0",
+        "shutterSpeed": "1/400s",
+        "iso": "100"
+      }
+    },
+    {
+      "id": "auto-01",
+      "title": "Apex Predator in Matte Black",
+      "category": "AUTOMOTIVE",
+      "year": "2025",
+      "location": "Furka Pass, Swiss Alps",
+      "imageUrl": "https://images.unsplash.com/photo-1617788138017-80ad40651399?q=80&w=1800&auto=format&fit=crop",
+      "aspectRatio": "landscape",
+      "featured": true,
+      "featuredOrder": 6,
+      "exif": {
+        "camera": "Sony A1",
+        "lens": "FE 300mm f/2.8 GM OSS",
+        "focalLength": "300mm",
+        "aperture": "f/2.8",
+        "shutterSpeed": "1/1600s",
+        "iso": "100"
+      }
+    },
+    {
+      "id": "auto-02",
+      "title": "Silver Arrow Velocity",
+      "category": "AUTOMOTIVE",
+      "year": "2025",
+      "location": "Nürburgring Nordschleife",
+      "imageUrl": "https://images.unsplash.com/photo-1544829099-b9a0c07fad1a?q=80&w=1800&auto=format&fit=crop",
+      "aspectRatio": "landscape",
+      "featured": false,
+      "exif": {
+        "camera": "Sony A1",
+        "lens": "FE 70-200mm f/2.8 GM OSS II",
+        "focalLength": "105mm",
+        "aperture": "f/4.0",
+        "shutterSpeed": "1/80s",
+        "iso": "50"
+      }
+    }
+  ],
+  "inquiries": [
+    {
+      "id": "inq-1796818437962-63bb",
+      "source": "Booking",
+      "clientName": "prajan",
+      "contactInfo": "prajan.gr.2024.ece@rajalakshmi.edu.in",
+      "service": "Portrait Photography",
+      "preferredDate": "2026-12-03",
+      "location": "",
+      "budget": "",
+      "projectDescription": "personal photo",
+      "status": "CONTACTED",
+      "createdAt": "2026-12-09T12:13:57.996Z"
+    }
+  ]
+}
