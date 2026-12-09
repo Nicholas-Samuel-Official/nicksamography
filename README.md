@@ -22,11 +22,14 @@ nicksamography/
 │       │   └── sections/      # Book a Shoot, Featured Work, About, Philosophy, Services, Contact
 │       └── context/           # CursorContext & PortfolioSyncContext (real-time SSE sync)
 │
-└── nickadmin/             # Admin Studio & Sync API (Vite + React + Node.js HTTP/SSE server)
-    ├── server.mjs         # Zero-dependency Node.js sync API & file upload server (port 4000)
+└── nickadmin/             # Admin Studio UI (Vite + React, port 5174)
+    └── src/App.tsx        # Monochrome Admin UI
+
+└── nickapi/               # Sync API & File Upload Server (Node.js HTTP/SSE, port 4000)
+    ├── server.mjs         # Zero-dependency Node.js sync API & static upload server
+    ├── package.json
     ├── data/store.json    # Persistent albums, photos, 35mm reel selection & client inquiries
-    ├── uploads/           # Uploaded high-resolution photographs
-    └── src/App.tsx        # Monochrome Admin UI (port 5174)
+    └── uploads/           # Uploaded high-resolution photographs
 ```
 
 ---
@@ -61,8 +64,8 @@ nicksamography/
 
 ### 1. Start the Sync API Server (`port 4000`)
 ```bash
-cd nickadmin
-node server.mjs
+cd nickapi
+npm start
 ```
 
 ### 2. Start the Admin Studio (`port 5174`)
