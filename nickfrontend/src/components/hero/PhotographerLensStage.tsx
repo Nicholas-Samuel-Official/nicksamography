@@ -95,7 +95,7 @@ export const PhotographerLensStage: React.FC<PhotographerLensStageProps> = ({
             className="w-full h-full object-cover filter grayscale contrast-[1.08] brightness-[1.08]"
             style={{
               clipPath:
-                'polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 52%, 15% 50%, 20% 47%, 26.5% 44%, 29% 40.8%, 31% 34.5%, 0% 32%)',
+                'polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 52%, 31% 49.5%, 33.5% 34.5%, 0% 32%)',
             }}
           />
         </div>
@@ -106,8 +106,7 @@ export const PhotographerLensStage: React.FC<PhotographerLensStageProps> = ({
           alt=""
           style={{
             opacity: restingLensOpacity,
-            clipPath:
-              'polygon(0% 32%, 31% 34.5%, 29% 40.8%, 26.5% 44%, 20% 47%, 15% 50%, 0% 52%)',
+            clipPath: 'polygon(0% 32%, 33.5% 34.5%, 31% 49.5%, 0% 52%)',
           }}
           className="absolute inset-0 w-full h-full object-cover filter grayscale contrast-[1.08] brightness-[1.08]"
         />
@@ -230,8 +229,7 @@ export const PhotographerLensStage: React.FC<PhotographerLensStageProps> = ({
             alt=""
             className="w-full h-full object-cover filter grayscale contrast-[1.08] brightness-[1.08]"
             style={{
-              clipPath:
-                'polygon(15% 33.8%, 31% 34.5%, 29% 40.8%, 26.5% 44%, 20% 47%, 14.5% 47.5%)',
+              clipPath: 'polygon(15% 33.8%, 33.5% 34.5%, 31% 49.5%, 14.5% 50.5%)',
             }}
           />
         </motion.div>
