@@ -7,10 +7,66 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.SYNC_PORT || 4000);
+const PORT = Number(process.env.PORT || process.env.SYNC_PORT || 4000);
 const DATA_DIR = path.join(__dirname, 'data');
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
+
+const ALLOWED_ORIGINS = new Set([
+  'https://nicksamography.vercel.app',
+  'https://nicksamographyadmin.vercel.app',
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:5174',
+  ...(process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean)
+    : []),
+]);
+
+function isOriginAllowed(origin) {
+  if (!origin) return false;
+  if (ALLOWED_ORIGINS.has(origin)) return true;
+  return /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+)(:\d+)?$/.test(origin);
+}
+
+function getCorsHeaders(req) {
+  const origin = req.headers.origin;
+  const allowOrigin = isOriginAllowed(origin)
+    ? origin
+    : 'https://nicksamography.vercel.app';
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Credentials': 'true',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
+    Vary: 'Origin',
+  };
+}
+
+function getPublicBaseUrl(req) {
+  if (process.env.PUBLIC_API_URL) {
+    return process.env.PUBLIC_API_URL.replace(/\/+$/, '');
+  }
+  const protoHeader = req.headers['x-forwarded-proto'];
+  const proto = Array.isArray(protoHeader)
+    ? protoHeader[0]
+    : (protoHeader || 'http').split(',')[0].trim();
+  const host = req.headers.host || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+}
+
+function normalizeStoredUrls(store, publicBase) {
+  const fixUrl = (u) =>
+    typeof u === 'string'
+      ? u.replace(/^https?:\/\/(localhost|127\.0\.0\.1):\d+/, publicBase)
+      : u;
+  return {
+    folders: (store.folders || []).map((f) => ({ ...f, coverImage: fixUrl(f.coverImage) })),
+    photos: (store.photos || []).map((p) => ({ ...p, imageUrl: fixUrl(p.imageUrl) })),
+    filmReel: (store.filmReel || []).map((r) => ({ ...r, src: fixUrl(r.src) })),
+  };
+}
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
@@ -338,12 +394,10 @@ function broadcast(eventName, payload) {
   }
 }
 
-function sendJson(res, status, data) {
+function sendJson(req, res, status, data) {
   res.writeHead(status, {
     'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    ...getCorsHeaders(req),
   });
   res.end(JSON.stringify(data));
 }
@@ -384,34 +438,35 @@ const MIME_MAP = {
 };
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || '/', `http://localhost:${PORT}`);
+  const publicBase = getPublicBaseUrl(req);
+  const url = new URL(req.url || '/', publicBase);
   const pathname = url.pathname;
 
   if (req.method === 'OPTIONS') {
-    res.writeHead(204, {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type',
-    });
+    res.writeHead(204, getCorsHeaders(req));
     res.end();
     return;
   }
 
-  // Serve uploaded files
-  if (req.method === 'GET' && pathname.startsWith('/uploads/')) {
+  // Serve uploaded files (GET & HEAD)
+  if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith('/uploads/')) {
     const safeName = path.basename(pathname);
     const filePath = path.join(UPLOADS_DIR, safeName);
     if (!fs.existsSync(filePath)) {
-      res.writeHead(404);
+      res.writeHead(404, getCorsHeaders(req));
       res.end('Not found');
       return;
     }
     const ext = path.extname(safeName).toLowerCase();
     res.writeHead(200, {
       'Content-Type': MIME_MAP[ext] || 'application/octet-stream',
-      'Access-Control-Allow-Origin': '*',
+      ...getCorsHeaders(req),
       'Cache-Control': 'public, max-age=31536000',
     });
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
     fs.createReadStream(filePath).pipe(res);
     return;
   }
@@ -422,7 +477,7 @@ const server = http.createServer(async (req, res) => {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
-      'Access-Control-Allow-Origin': '*',
+      ...getCorsHeaders(req),
     });
     res.write('event: connected\ndata: {"ok":true}\n\n');
     sseClients.add(res);
@@ -433,11 +488,11 @@ const server = http.createServer(async (req, res) => {
   try {
     // Health / Root info
     if (req.method === 'GET' && pathname === '/') {
-      sendJson(res, 200, {
+      sendJson(req, res, 200, {
         ok: true,
         service: 'Nicksamography Sync API',
-        adminUi: 'http://localhost:5174/',
-        portfolioUi: 'http://localhost:5173/',
+        adminUi: process.env.ADMIN_URL || 'https://nicksamographyadmin.vercel.app',
+        portfolioUi: process.env.FRONTEND_URL || 'https://nicksamography.vercel.app',
         endpoints: ['/api/portfolio', '/api/inquiries', '/api/upload', '/api/events'],
       });
       return;
@@ -446,7 +501,7 @@ const server = http.createServer(async (req, res) => {
     // GET portfolio (folders + photos + filmReel)
     if (req.method === 'GET' && pathname === '/api/portfolio') {
       const store = readStore();
-      sendJson(res, 200, { folders: store.folders, photos: store.photos, filmReel: store.filmReel });
+      sendJson(req, res, 200, normalizeStoredUrls(store, publicBase));
       return;
     }
 
@@ -458,12 +513,9 @@ const server = http.createServer(async (req, res) => {
         store.filmReel = body.filmReel;
       }
       writeStore(store);
-      broadcast('portfolio-updated', {
-        folders: store.folders,
-        photos: store.photos,
-        filmReel: store.filmReel,
-      });
-      sendJson(res, 200, { filmReel: store.filmReel });
+      const normalized = normalizeStoredUrls(store, publicBase);
+      broadcast('portfolio-updated', normalized);
+      sendJson(req, res, 200, { filmReel: normalized.filmReel });
       return;
     }
 
@@ -471,7 +523,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && pathname === '/api/upload') {
       const { fileName = 'photo.jpg', dataBase64 } = await readBody(req);
       if (!dataBase64 || typeof dataBase64 !== 'string') {
-        sendJson(res, 400, { error: 'Missing dataBase64' });
+        sendJson(req, res, 400, { error: 'Missing dataBase64' });
         return;
       }
       const base64Part = dataBase64.includes(',') ? dataBase64.split(',')[1] : dataBase64;
@@ -479,7 +531,7 @@ const server = http.createServer(async (req, res) => {
       const cleanExt = MIME_MAP[ext] ? ext : '.jpg';
       const uniqueName = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}${cleanExt}`;
       fs.writeFileSync(path.join(UPLOADS_DIR, uniqueName), Buffer.from(base64Part, 'base64'));
-      sendJson(res, 201, { imageUrl: `http://localhost:${PORT}/uploads/${uniqueName}` });
+      sendJson(req, res, 201, { imageUrl: `${publicBase}/uploads/${uniqueName}` });
       return;
     }
 
@@ -490,15 +542,15 @@ const server = http.createServer(async (req, res) => {
       const store = readStore();
       const folder = store.folders.find((f) => f.id === folderId);
       if (!folder) {
-        sendJson(res, 404, { error: 'Folder not found' });
+        sendJson(req, res, 404, { error: 'Folder not found' });
         return;
       }
       if (body.coverImage) {
         folder.coverImage = body.coverImage;
       }
       writeStore(store);
-      broadcast('portfolio-updated', { folders: store.folders, photos: store.photos, filmReel: store.filmReel });
-      sendJson(res, 200, folder);
+      broadcast('portfolio-updated', normalizeStoredUrls(store, publicBase));
+      sendJson(req, res, 200, folder);
       return;
     }
 
@@ -511,7 +563,7 @@ const server = http.createServer(async (req, res) => {
         title: body.title || 'Untitled Frame',
         category: body.category || 'LANDSCAPES',
         year: body.year || String(new Date().getFullYear()),
-        location: body.location || 'Studio Archive',
+        location: body.location || 'Chennai, India',
         imageUrl: body.imageUrl,
         aspectRatio: body.aspectRatio || 'landscape',
         featured: Boolean(body.featured),
@@ -528,8 +580,8 @@ const server = http.createServer(async (req, res) => {
       };
       store.photos.unshift(newPhoto);
       writeStore(store);
-      broadcast('portfolio-updated', { folders: store.folders, photos: store.photos, filmReel: store.filmReel });
-      sendJson(res, 201, newPhoto);
+      broadcast('portfolio-updated', normalizeStoredUrls(store, publicBase));
+      sendJson(req, res, 201, newPhoto);
       return;
     }
 
@@ -540,7 +592,7 @@ const server = http.createServer(async (req, res) => {
       const store = readStore();
       const photo = store.photos.find((p) => p.id === photoId);
       if (!photo) {
-        sendJson(res, 404, { error: 'Photo not found' });
+        sendJson(req, res, 404, { error: 'Photo not found' });
         return;
       }
       if (typeof body.title === 'string') photo.title = body.title;
@@ -559,8 +611,8 @@ const server = http.createServer(async (req, res) => {
         photo.exif = { ...photo.exif, ...body.exif };
       }
       writeStore(store);
-      broadcast('portfolio-updated', { folders: store.folders, photos: store.photos, filmReel: store.filmReel });
-      sendJson(res, 200, photo);
+      broadcast('portfolio-updated', normalizeStoredUrls(store, publicBase));
+      sendJson(req, res, 200, photo);
       return;
     }
 
@@ -570,15 +622,15 @@ const server = http.createServer(async (req, res) => {
       const store = readStore();
       store.photos = store.photos.filter((p) => p.id !== photoId);
       writeStore(store);
-      broadcast('portfolio-updated', { folders: store.folders, photos: store.photos, filmReel: store.filmReel });
-      sendJson(res, 200, { ok: true });
+      broadcast('portfolio-updated', normalizeStoredUrls(store, publicBase));
+      sendJson(req, res, 200, { ok: true });
       return;
     }
 
     // GET inquiries
     if (req.method === 'GET' && pathname === '/api/inquiries') {
       const store = readStore();
-      sendJson(res, 200, { inquiries: store.inquiries });
+      sendJson(req, res, 200, { inquiries: store.inquiries });
       return;
     }
 
@@ -602,7 +654,7 @@ const server = http.createServer(async (req, res) => {
       store.inquiries.unshift(inquiry);
       writeStore(store);
       broadcast('inquiry-added', inquiry);
-      sendJson(res, 201, inquiry);
+      sendJson(req, res, 201, inquiry);
       return;
     }
 
@@ -613,19 +665,19 @@ const server = http.createServer(async (req, res) => {
       const store = readStore();
       const inq = store.inquiries.find((i) => i.id === inqId);
       if (!inq) {
-        sendJson(res, 404, { error: 'Inquiry not found' });
+        sendJson(req, res, 404, { error: 'Inquiry not found' });
         return;
       }
       if (body.status) inq.status = body.status;
       writeStore(store);
       broadcast('inquiry-updated', inq);
-      sendJson(res, 200, inq);
+      sendJson(req, res, 200, inq);
       return;
     }
 
-    sendJson(res, 404, { error: 'Route not found' });
+    sendJson(req, res, 404, { error: 'Route not found' });
   } catch (err) {
-    sendJson(res, 500, { error: err instanceof Error ? err.message : 'Server error' });
+    sendJson(req, res, 500, { error: err instanceof Error ? err.message : 'Server error' });
   }
 });
 

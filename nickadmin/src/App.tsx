@@ -14,10 +14,27 @@ import {
   Upload,
 } from 'lucide-react';
 
+const envApiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '');
 const API_BASE =
-  typeof window !== 'undefined'
+  envApiUrl ||
+  (typeof window !== 'undefined'
     ? `http://${window.location.hostname || 'localhost'}:4000`
-    : 'http://localhost:4000';
+    : 'http://localhost:4000');
+
+const envFrontendUrl = (import.meta.env.VITE_FRONTEND_URL as string | undefined)?.replace(/\/+$/, '');
+const FRONTEND_URL =
+  envFrontendUrl ||
+  (typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1' ||
+    window.location.hostname.startsWith('192.168.'))
+    ? `http://${window.location.hostname}:5173`
+    : 'https://nicksamography.vercel.app');
+
+const normalizeApiUrl = (url: string) =>
+  typeof url === 'string'
+    ? url.replace(/^https?:\/\/(localhost|127\.0\.0\.1):\d+/, API_BASE)
+    : url;
 
 type CategoryId =
   | 'LANDSCAPES'
@@ -133,9 +150,26 @@ export function App() {
       ]);
       if (portRes.ok) {
         const portData = await portRes.json();
-        setFolders(portData.folders || []);
-        setPhotos(portData.photos || []);
-        if (Array.isArray(portData.filmReel)) setFilmReel(portData.filmReel);
+        setFolders(
+          (portData.folders || []).map((f: FolderItem) => ({
+            ...f,
+            coverImage: normalizeApiUrl(f.coverImage),
+          }))
+        );
+        setPhotos(
+          (portData.photos || []).map((p: PhotoItem) => ({
+            ...p,
+            imageUrl: normalizeApiUrl(p.imageUrl),
+          }))
+        );
+        if (Array.isArray(portData.filmReel)) {
+          setFilmReel(
+            portData.filmReel.map((r: FilmReelItem) => ({
+              ...r,
+              src: normalizeApiUrl(r.src),
+            }))
+          );
+        }
       }
       if (inqRes.ok) {
         const inqData = await inqRes.json();
@@ -153,9 +187,26 @@ export function App() {
     evtSource.addEventListener('connected', () => setSyncConnected(true));
     evtSource.addEventListener('portfolio-updated', (e) => {
       const data = JSON.parse((e as MessageEvent).data);
-      setFolders(data.folders || []);
-      setPhotos(data.photos || []);
-      if (Array.isArray(data.filmReel)) setFilmReel(data.filmReel);
+      setFolders(
+        (data.folders || []).map((f: FolderItem) => ({
+          ...f,
+          coverImage: normalizeApiUrl(f.coverImage),
+        }))
+      );
+      setPhotos(
+        (data.photos || []).map((p: PhotoItem) => ({
+          ...p,
+          imageUrl: normalizeApiUrl(p.imageUrl),
+        }))
+      );
+      if (Array.isArray(data.filmReel)) {
+        setFilmReel(
+          data.filmReel.map((r: FilmReelItem) => ({
+            ...r,
+            src: normalizeApiUrl(r.src),
+          }))
+        );
+      }
     });
     evtSource.addEventListener('inquiry-added', (e) => {
       const inq = JSON.parse((e as MessageEvent).data) as InquiryItem;
@@ -407,7 +458,7 @@ export function App() {
             </button>
 
             <a
-              href="http://localhost:5173"
+              href={FRONTEND_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="px-4 py-2 border border-white/30 hover:bg-white hover:text-black text-[11px] font-mono tracking-[0.2em] uppercase transition-colors"
@@ -1010,7 +1061,7 @@ export function App() {
                   >
                     <div className="aspect-[3/2] bg-black">
                       <img
-                        src={item.src.startsWith('/') ? `http://localhost:5173${item.src}` : item.src}
+                        src={item.src.startsWith('/') ? `${FRONTEND_URL}${item.src}` : item.src}
                         alt={item.alt}
                         className="w-full h-full object-cover filter grayscale"
                       />

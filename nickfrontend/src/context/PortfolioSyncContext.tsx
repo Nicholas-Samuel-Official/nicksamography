@@ -2,10 +2,12 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { FEATURED_CATEGORIES, PORTFOLIO_PHOTOS } from '../data/portfolioData';
 import type { CategoryType, PhotoItem } from '../types/portfolio';
 
+const envApiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '');
 const SYNC_API_BASE =
-  typeof window !== 'undefined'
+  envApiUrl ||
+  (typeof window !== 'undefined'
     ? `http://${window.location.hostname || 'localhost'}:4000`
-    : 'http://localhost:4000';
+    : 'http://localhost:4000');
 
 export interface SyncedFolder {
   id: Exclude<CategoryType, 'ALL'>;
@@ -63,10 +65,11 @@ const PortfolioSyncContext = createContext<PortfolioSyncContextValue>({
   filmReel: DEFAULT_FILM_REEL,
 });
 
-const normalizeSyncUrl = (url: string) =>
-  typeof url === 'string'
-    ? url.replace(/^https?:\/\/(localhost|127\.0\.0\.1):4000/, SYNC_API_BASE)
-    : url;
+const normalizeSyncUrl = (url: string) => {
+  if (typeof url !== 'string') return url;
+  if (url.startsWith('/uploads/')) return `${SYNC_API_BASE}${url}`;
+  return url.replace(/^https?:\/\/(localhost|127\.0\.0\.1):\d+/, SYNC_API_BASE);
+};
 
 const normalizeFolders = (list: SyncedFolder[]) =>
   list.map((f) => ({ ...f, coverImage: normalizeSyncUrl(f.coverImage) }));

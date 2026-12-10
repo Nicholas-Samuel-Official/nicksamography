@@ -1,9 +1,9 @@
 import React from 'react';
-import { ArrowUp, Mail, Phone } from 'lucide-react';
+import { ArrowUp, Mail } from 'lucide-react';
 import { Logo } from '../brand/Logo';
 import { Magnet } from '../reactbits/Magnet';
 import { useCursor } from '../../context/CursorContext';
-import { InstagramIcon } from '../icons/SocialIcons';
+import { InstagramIcon, BehanceIcon } from '../icons/SocialIcons';
 
 interface FooterProps {
   onNavigate: (sectionId: string) => void;
@@ -60,25 +60,27 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
 
             <Magnet magnetStrength={0.3} padding={20}>
               <a
-                href="mailto:nicholassamuel2006@gmail.com"
+                href="https://behance.net"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Behance"
+                onMouseEnter={() => setCursor('link')}
+                onMouseLeave={resetCursor}
+                className="p-3 border border-white/10 hover:border-white text-neutral-400 hover:text-white transition-all bg-white/[0.02]"
+              >
+                <BehanceIcon size={18} />
+              </a>
+            </Magnet>
+
+            <Magnet magnetStrength={0.3} padding={20}>
+              <a
+                href="mailto:hello@nicksamography.com"
                 aria-label="Email"
                 onMouseEnter={() => setCursor('link')}
                 onMouseLeave={resetCursor}
                 className="p-3 border border-white/10 hover:border-white text-neutral-400 hover:text-white transition-all bg-white/[0.02]"
               >
                 <Mail size={18} />
-              </a>
-            </Magnet>
-
-            <Magnet magnetStrength={0.3} padding={20}>
-              <a
-                href="tel:7604897672"
-                aria-label="Phone"
-                onMouseEnter={() => setCursor('link')}
-                onMouseLeave={resetCursor}
-                className="p-3 border border-white/10 hover:border-white text-neutral-400 hover:text-white transition-all bg-white/[0.02]"
-              >
-                <Phone size={18} />
               </a>
             </Magnet>
 
@@ -126,8 +128,8 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
           </div>
 
           <div className="flex items-center gap-6">
-            <span>CHENNAI, INDIA</span>
-            <span>7604897672</span>
+            <span>ZURICH • TOKYO • NEW YORK</span>
+            <span>DESIGNED WITH EDITORIAL GRAVITAS</span>
           </div>
         </div>
       </div>
