@@ -696,6 +696,42 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // POST create new folder/category (Admin protected)
+    if (req.method === 'POST' && pathname === '/api/folders') {
+      if (!requireAdmin(req, res)) return;
+      const body = await readBody(req);
+      const rawName = String(body.name || '').trim();
+      if (!rawName) {
+        sendJson(req, res, 400, { error: 'Folder name is required' });
+        return;
+      }
+      const id = rawName
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+      if (!id) {
+        sendJson(req, res, 400, { error: 'Invalid folder name' });
+        return;
+      }
+      const store = readStore();
+      if (store.folders.some((f) => f.id === id)) {
+        sendJson(req, res, 409, { error: 'A folder with this name already exists' });
+        return;
+      }
+      const newFolder = {
+        id,
+        name: rawName,
+        coverImage:
+          body.coverImage ||
+          'https://images.unsplash.com/photo-1506744038136-46273834b3fb?q=80&w=1600&auto=format&fit=crop',
+      };
+      store.folders.push(newFolder);
+      writeStore(store);
+      broadcast('portfolio-updated', normalizeStoredUrls(store, publicBase));
+      sendJson(req, res, 201, newFolder);
+      return;
+    }
+
     // PATCH folder thumbnail (Admin protected)
     if (req.method === 'PATCH' && pathname.startsWith('/api/folders/')) {
       if (!requireAdmin(req, res)) return;
