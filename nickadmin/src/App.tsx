@@ -1,10 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Camera,
   Check,
+  ExternalLink,
   Film,
   FolderOpen,
   Image as ImageIcon,
+  KeyRound,
+  Lock,
+  LogOut,
   Mail,
   Phone,
   Plus,
@@ -12,7 +18,9 @@ import {
   Star,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
+import { F1TrackMiniature } from './components/F1TrackMiniature';
 
 const envApiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '');
 const API_BASE =
@@ -36,6 +44,8 @@ const normalizeApiUrl = (url: string) =>
     ? url.replace(/^https?:\/\/(localhost|127\.0\.0\.1):\d+/, API_BASE)
     : url;
 
+const TOKEN_STORAGE_KEY = 'nickadmin_token';
+
 type CategoryId =
   | 'LANDSCAPES'
   | 'PORTRAITS'
@@ -43,6 +53,15 @@ type CategoryId =
   | 'WILDLIFE'
   | 'ARCHITECTURE'
   | 'AUTOMOTIVE';
+
+const CATEGORIES: CategoryId[] = [
+  'LANDSCAPES',
+  'PORTRAITS',
+  'STREET',
+  'WILDLIFE',
+  'ARCHITECTURE',
+  'AUTOMOTIVE',
+];
 
 interface FolderItem {
   id: CategoryId;
@@ -92,504 +111,1262 @@ interface FilmReelItem {
   alt: string;
 }
 
-type TabKey = 'albums' | 'photos' | 'top' | 'reel' | 'inquiries';
+type AdminTab = 'folders' | 'photos' | 'featured' | 'filmreel' | 'inquiries';
 
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
+const fileToBase64 = (file: File): Promise<string> =>
+  new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = reject;
+    reader.onerror = () => reject(new Error('Failed to read file'));
     reader.readAsDataURL(file);
   });
-}
+
+const emptyExif = (): PhotoExif => ({
+  camera: 'Sony A7 IV',
+  lens: '35mm f/1.4 GM',
+  focalLength: '35mm',
+  aperture: 'f/2.8',
+  shutterSpeed: '1/500s',
+  iso: '400',
+});
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<TabKey>('albums');
+  const [token, setToken] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.localStorage.getItem(TOKEN_STORAGE_KEY) || '' : ''
+  );
+  const [authChecking, setAuthChecking] = useState(true);
+  const [adminUsername, setAdminUsername] = useState('');
+  const [authView, setAuthView] = useState<'login' | 'forgot'>('login');
+  const [loginUsername, setLoginUsername] = useState('nick');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [resetCodeSent, setResetCodeSent] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('folders');
   const [folders, setFolders] = useState<FolderItem[]>([]);
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [filmReel, setFilmReel] = useState<FilmReelItem[]>([]);
   const [inquiries, setInquiries] = useState<InquiryItem[]>([]);
-  const [syncConnected, setSyncConnected] = useState(false);
-  const [statusMessage, setStatusMessage] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [busyMessage, setBusyMessage] = useState('');
+  const [toast, setToast] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
 
-  // Upload Photo State
-  const [selectedFolder, setSelectedFolder] = useState<CategoryId>('LANDSCAPES');
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const [uploadPreview, setUploadPreview] = useState('');
-  const [isUploading, setIsUploading] = useState(false);
-  const [photoForm, setPhotoForm] = useState({
-    title: '',
-    category: 'LANDSCAPES' as CategoryId,
-    location: '',
-    year: String(new Date().getFullYear()),
-    aspectRatio: 'landscape' as 'landscape' | 'portrait' | 'tall',
-    featured: false,
-    camera: 'Sony A1',
-    lens: 'FE 50mm f/1.2 GM',
-    focalLength: '50mm',
-    aperture: 'f/1.4',
-    shutterSpeed: '1/500s',
-    iso: '100',
-  });
+  // Quick Add modals / drawers
+  const [showPhotoAddForm, setShowPhotoAddForm] = useState(false);
+  const [showFeaturedAddModal, setShowFeaturedAddModal] = useState(false);
+  const [showFilmReelAddModal, setShowFilmReelAddModal] = useState(false);
 
-  // Inline EXIF edit state
+  // Portfolio Photo Upload state
+  const [newTitle, setNewTitle] = useState('');
+  const [newCategory, setNewCategory] = useState<CategoryId>('PORTRAITS');
+  const [newLocation, setNewLocation] = useState('Chennai, India');
+  const [newYear, setNewYear] = useState(String(new Date().getFullYear()));
+  const [newAspect, setNewAspect] = useState<'landscape' | 'portrait' | 'tall'>('portrait');
+  const [newFeatured, setNewFeatured] = useState(false);
+  const [newExif, setNewExif] = useState<PhotoExif>(emptyExif);
+  const [newFile, setNewFile] = useState<File | null>(null);
+  const [newPreview, setNewPreview] = useState('');
+
+  // Featured Quick Add state
+  const [featTitle, setFeatTitle] = useState('');
+  const [featCategory, setFeatCategory] = useState<CategoryId>('AUTOMOTIVE');
+  const [featLocation, setFeatLocation] = useState('Chennai, India');
+  const [featCamera, setFeatCamera] = useState('Sony A7 IV');
+  const [featLens, setFeatLens] = useState('70-200mm f/2.8 GM');
+  const [featFile, setFeatFile] = useState<File | null>(null);
+  const [featPreview, setFeatPreview] = useState('');
+
+  // 35mm Film Reel Quick Add state
+  const [reelAlt, setReelAlt] = useState('');
+  const [reelFile, setReelFile] = useState<File | null>(null);
+  const [reelPreview, setReelPreview] = useState('');
+
+  // EXIF editing state
   const [editingPhotoId, setEditingPhotoId] = useState<string | null>(null);
-  const [editCamera, setEditCamera] = useState('');
-  const [editLens, setEditLens] = useState('');
+  const [editExif, setEditExif] = useState<PhotoExif>(emptyExif);
 
-  const flashStatus = (msg: string) => {
-    setStatusMessage(msg);
-    setTimeout(() => setStatusMessage(''), 3500);
-  };
+  // Category filter in Photos tab
+  const [photoCategoryFilter, setPhotoCategoryFilter] = useState<'ALL' | CategoryId>('ALL');
 
-  const fetchAll = useCallback(async () => {
+  const folderInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setErrorMsg('');
+    window.setTimeout(() => setToast((prev) => (prev === msg ? '' : prev)), 3500);
+  }, []);
+
+  const signOut = useCallback((reason?: string) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+    setToken('');
+    setAdminUsername('');
+    if (reason) setAuthError(reason);
+  }, []);
+
+  const authFetch = useCallback(
+    async (path: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers || {});
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+      if (init.body && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+      if (res.status === 401) {
+        signOut('Session expired. Please sign in again.');
+        throw new Error('Unauthorized');
+      }
+      return res;
+    },
+    [token, signOut]
+  );
+
+  // Verify existing token on mount
+  useEffect(() => {
+    let active = true;
+    const verify = async () => {
+      if (!token) {
+        if (active) setAuthChecking(false);
+        return;
+      }
+      try {
+        const res = await fetch(`${API_BASE}/api/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new Error('Invalid session');
+        const data = await res.json();
+        if (active) {
+          setAdminUsername(data.username || 'nick');
+          setAuthChecking(false);
+        }
+      } catch {
+        if (active) {
+          signOut();
+          setAuthChecking(false);
+        }
+      }
+    };
+    verify();
+    return () => {
+      active = false;
+    };
+  }, [token, signOut]);
+
+  const loadAllData = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
     try {
       const [portRes, inqRes] = await Promise.all([
         fetch(`${API_BASE}/api/portfolio`),
-        fetch(`${API_BASE}/api/inquiries`),
+        authFetch('/api/inquiries'),
       ]);
       if (portRes.ok) {
-        const portData = await portRes.json();
-        setFolders(
-          (portData.folders || []).map((f: FolderItem) => ({
-            ...f,
-            coverImage: normalizeApiUrl(f.coverImage),
-          }))
-        );
-        setPhotos(
-          (portData.photos || []).map((p: PhotoItem) => ({
-            ...p,
-            imageUrl: normalizeApiUrl(p.imageUrl),
-          }))
-        );
-        if (Array.isArray(portData.filmReel)) {
-          setFilmReel(
-            portData.filmReel.map((r: FilmReelItem) => ({
-              ...r,
-              src: normalizeApiUrl(r.src),
-            }))
-          );
-        }
+        const pData = await portRes.json();
+        setFolders(Array.isArray(pData.folders) ? pData.folders : []);
+        setPhotos(Array.isArray(pData.photos) ? pData.photos : []);
+        setFilmReel(Array.isArray(pData.filmReel) ? pData.filmReel : []);
       }
       if (inqRes.ok) {
-        const inqData = await inqRes.json();
-        setInquiries(inqData.inquiries || []);
+        const iData = await inqRes.json();
+        setInquiries(Array.isArray(iData.inquiries) ? iData.inquiries : []);
       }
-      setSyncConnected(true);
-    } catch {
-      setSyncConnected(false);
+      setErrorMsg('');
+    } catch (err) {
+      if ((err as Error).message !== 'Unauthorized') {
+        setErrorMsg(`Sync API unreachable at ${API_BASE}`);
+      }
+    } finally {
+      setLoading(false);
     }
-  }, []);
+  }, [token, authFetch]);
 
   useEffect(() => {
-    void fetchAll();
-    const evtSource = new EventSource(`${API_BASE}/api/events`);
-    evtSource.addEventListener('connected', () => setSyncConnected(true));
-    evtSource.addEventListener('portfolio-updated', (e) => {
-      const data = JSON.parse((e as MessageEvent).data);
-      setFolders(
-        (data.folders || []).map((f: FolderItem) => ({
-          ...f,
-          coverImage: normalizeApiUrl(f.coverImage),
-        }))
-      );
-      setPhotos(
-        (data.photos || []).map((p: PhotoItem) => ({
-          ...p,
-          imageUrl: normalizeApiUrl(p.imageUrl),
-        }))
-      );
-      if (Array.isArray(data.filmReel)) {
-        setFilmReel(
-          data.filmReel.map((r: FilmReelItem) => ({
-            ...r,
-            src: normalizeApiUrl(r.src),
-          }))
-        );
-      }
-    });
-    evtSource.addEventListener('inquiry-added', (e) => {
-      const inq = JSON.parse((e as MessageEvent).data) as InquiryItem;
-      setInquiries((prev) => [inq, ...prev]);
-      flashStatus(`New inquiry received from ${inq.clientName}`);
-    });
-    evtSource.addEventListener('inquiry-updated', (e) => {
-      const updated = JSON.parse((e as MessageEvent).data) as InquiryItem;
-      setInquiries((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
-    });
-    evtSource.onerror = () => setSyncConnected(false);
-    return () => evtSource.close();
-  }, [fetchAll]);
+    if (token && !authChecking) {
+      loadAllData();
+    }
+  }, [token, authChecking, loadAllData]);
 
-  const handleFolderThumbnailUpload = async (folderId: CategoryId, file: File) => {
+  // Live SSE sync
+  useEffect(() => {
+    if (!token || authChecking) return;
+    const es = new EventSource(`${API_BASE}/api/events`);
+    es.addEventListener('sync', () => {
+      loadAllData();
+    });
+    return () => es.close();
+  }, [token, authChecking, loadAllData]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthNotice('');
+    setAuthBusy(true);
     try {
-      const dataBase64 = await fileToBase64(file);
-      const upRes = await fetch(`${API_BASE}/api/upload`, {
+      const res = await fetch(`${API_BASE}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileName: file.name, dataBase64 }),
+        body: JSON.stringify({ username: loginUsername.trim(), password: loginPassword }),
       });
-      if (!upRes.ok) throw new Error('Upload failed');
-      const { imageUrl } = await upRes.json();
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Invalid credentials');
+        return;
+      }
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, data.token);
+      setToken(data.token);
+      setAdminUsername(data.username || 'nick');
+      setLoginPassword('');
+    } catch {
+      setAuthError(`Cannot reach auth server at ${API_BASE}`);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
 
-      await fetch(`${API_BASE}/api/folders/${folderId}`, {
-        method: 'PATCH',
+  const handleSendResetCode = async () => {
+    setAuthError('');
+    setAuthNotice('');
+    setAuthBusy(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/forgot-password`, {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Failed to request reset code');
+        return;
+      }
+      setResetCodeSent(true);
+      setAuthNotice(data.message || `Reset code sent to ${data.email || 'nicholassamuel2006@gmail.com'}.`);
+    } catch {
+      setAuthError(`Cannot reach auth server at ${API_BASE}`);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthNotice('');
+    setAuthBusy(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: resetCode.trim(), newPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Failed to reset password');
+        return;
+      }
+      setAuthNotice('Password updated. Sign in with your new password.');
+      setResetCode('');
+      setNewPassword('');
+      setResetCodeSent(false);
+      setAuthView('login');
+    } catch {
+      setAuthError(`Cannot reach auth server at ${API_BASE}`);
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const uploadImageFile = async (file: File): Promise<string> => {
+    const dataBase64 = await fileToBase64(file);
+    const res = await authFetch('/api/upload', {
+      method: 'POST',
+      body: JSON.stringify({ fileName: file.name, dataBase64 }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || 'Image upload failed');
+    }
+    const data = await res.json();
+    return data.imageUrl as string;
+  };
+
+  // Folder thumbnail + ADD handler
+  const handleFolderCoverUpload = async (folderId: CategoryId, file: File) => {
+    setBusyMessage(`Updating ${folderId} cover...`);
+    try {
+      const imageUrl = await uploadImageFile(file);
+      const res = await authFetch(`/api/folders/${folderId}`, {
+        method: 'PATCH',
         body: JSON.stringify({ coverImage: imageUrl }),
       });
-      flashStatus(`${folderId} thumbnail updated & synced`);
-    } catch {
-      flashStatus('Failed to update folder thumbnail');
+      if (!res.ok) throw new Error('Failed to update folder cover');
+      await loadAllData();
+      showToast(`${folderId} thumbnail updated`);
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setBusyMessage('');
     }
   };
 
-  const handleSetFolderCoverFromPhoto = async (folderId: CategoryId, imageUrl: string) => {
-    await fetch(`${API_BASE}/api/folders/${folderId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ coverImage: imageUrl }),
-    });
-    flashStatus(`${folderId} thumbnail synced`);
-  };
-
-  const handlePhotoFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadFile(file);
-    setUploadPreview(URL.createObjectURL(file));
-    if (!photoForm.title) {
-      setPhotoForm((prev) => ({
-        ...prev,
-        title: file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' '),
-      }));
-    }
-  };
-
-  const handleUploadPhoto = async (e: React.FormEvent) => {
+  // Add new photo to Portfolio
+  const handleAddPortfolioPhoto = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!uploadFile) return;
-    setIsUploading(true);
+    if (!newFile) {
+      setErrorMsg('Select an image file to upload.');
+      return;
+    }
+    setBusyMessage('Uploading portfolio photograph...');
     try {
-      const dataBase64 = await fileToBase64(uploadFile);
-      const upRes = await fetch(`${API_BASE}/api/upload`, {
+      const imageUrl = await uploadImageFile(newFile);
+      const res = await authFetch('/api/photos', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileName: uploadFile.name, dataBase64 }),
-      });
-      if (!upRes.ok) throw new Error('Image upload failed');
-      const { imageUrl } = await upRes.json();
-
-      const createRes = await fetch(`${API_BASE}/api/photos`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: photoForm.title || 'Untitled Frame',
-          category: photoForm.category,
-          location: photoForm.location || 'Studio Archive',
-          year: photoForm.year,
-          aspectRatio: photoForm.aspectRatio,
-          featured: photoForm.featured,
+          title: newTitle.trim() || newFile.name.replace(/\.[^.]+$/, ''),
+          category: newCategory,
+          location: newLocation.trim() || 'Chennai, India',
+          year: newYear.trim() || String(new Date().getFullYear()),
+          aspectRatio: newAspect,
+          featured: newFeatured,
+          imageUrl,
+          exif: newExif,
+        }),
+      });
+      if (!res.ok) throw new Error('Failed to save photograph');
+      setNewTitle('');
+      setNewFile(null);
+      setNewPreview('');
+      setNewFeatured(false);
+      setShowPhotoAddForm(false);
+      await loadAllData();
+      showToast('Photograph added and synced');
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setBusyMessage('');
+    }
+  };
+
+  // Add new photo directly to Featured / Top Photos
+  const handleAddFeaturedPhoto = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!featFile) {
+      setErrorMsg('Select an image file to add to Top Photos.');
+      return;
+    }
+    setBusyMessage('Uploading to Top Photos...');
+    try {
+      const imageUrl = await uploadImageFile(featFile);
+      const res = await authFetch('/api/photos', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: featTitle.trim() || featFile.name.replace(/\.[^.]+$/, ''),
+          category: featCategory,
+          location: featLocation.trim() || 'Chennai, India',
+          year: String(new Date().getFullYear()),
+          aspectRatio: 'portrait',
+          featured: true,
           imageUrl,
           exif: {
-            camera: photoForm.camera,
-            lens: photoForm.lens,
-            focalLength: photoForm.focalLength,
-            aperture: photoForm.aperture,
-            shutterSpeed: photoForm.shutterSpeed,
-            iso: photoForm.iso,
+            ...emptyExif(),
+            camera: featCamera.trim() || 'Sony A7 IV',
+            lens: featLens.trim() || '70-200mm f/2.8 GM',
           },
         }),
       });
-      if (!createRes.ok) throw new Error('Save failed');
-
-      setUploadFile(null);
-      setUploadPreview('');
-      setPhotoForm((prev) => ({ ...prev, title: '', location: '' }));
-      flashStatus('Photo uploaded & synced to live portfolio');
-    } catch {
-      flashStatus('Upload failed — verify sync server is running');
+      if (!res.ok) throw new Error('Failed to add featured photo');
+      setFeatTitle('');
+      setFeatFile(null);
+      setFeatPreview('');
+      setShowFeaturedAddModal(false);
+      await loadAllData();
+      showToast('Added to Top Photos and synced');
+    } catch (err) {
+      setErrorMsg((err as Error).message);
     } finally {
-      setIsUploading(false);
+      setBusyMessage('');
     }
   };
 
-  const handleToggleTopPhoto = async (photo: PhotoItem) => {
-    await fetch(`${API_BASE}/api/photos/${photo.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ featured: !photo.featured }),
-    });
-    flashStatus(
-      !photo.featured
-        ? `"${photo.title}" added to Top Photos`
-        : `"${photo.title}" removed from Top Photos`
+  // Add new photo directly to 35mm Film Reel
+  const handleAddFilmReelUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reelFile) {
+      setErrorMsg('Select an image file to add to the 35mm film strip.');
+      return;
+    }
+    setBusyMessage('Adding frame to 35mm film strip...');
+    try {
+      const imageUrl = await uploadImageFile(reelFile);
+      const nextReel: FilmReelItem[] = [
+        ...filmReel,
+        {
+          id: `reel-${Date.now()}`,
+          src: imageUrl,
+          alt: reelAlt.trim() || reelFile.name.replace(/\.[^.]+$/, ''),
+        },
+      ];
+      const res = await authFetch('/api/film-reel', {
+        method: 'PUT',
+        body: JSON.stringify({ filmReel: nextReel }),
+      });
+      if (!res.ok) throw new Error('Failed to update 35mm film strip');
+      setReelAlt('');
+      setReelFile(null);
+      setReelPreview('');
+      setShowFilmReelAddModal(false);
+      await loadAllData();
+      showToast('Added frame to 35mm film strip');
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setBusyMessage('');
+    }
+  };
+
+  const toggleFeaturedPhoto = async (photo: PhotoItem) => {
+    setBusyMessage('Updating Top Photos...');
+    try {
+      const res = await authFetch(`/api/photos/${photo.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ featured: !photo.featured }),
+      });
+      if (!res.ok) throw new Error('Failed to update featured status');
+      await loadAllData();
+      showToast(photo.featured ? 'Removed from Top Photos' : 'Added to Top Photos');
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setBusyMessage('');
+    }
+  };
+
+  const savePhotoExif = async (photoId: string) => {
+    setBusyMessage('Saving camera & lens metadata...');
+    try {
+      const res = await authFetch(`/api/photos/${photoId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ exif: editExif }),
+      });
+      if (!res.ok) throw new Error('Failed to update EXIF');
+      setEditingPhotoId(null);
+      await loadAllData();
+      showToast('Camera & lens details saved');
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setBusyMessage('');
+    }
+  };
+
+  const deletePhoto = async (photoId: string) => {
+    setBusyMessage('Deleting photograph...');
+    try {
+      const res = await authFetch(`/api/photos/${photoId}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete photograph');
+      await loadAllData();
+      showToast('Photograph deleted');
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setBusyMessage('');
+    }
+  };
+
+  const saveFilmReelList = async (nextReel: FilmReelItem[], msg: string) => {
+    setBusyMessage('Syncing 35mm film strip...');
+    try {
+      const res = await authFetch('/api/film-reel', {
+        method: 'PUT',
+        body: JSON.stringify({ filmReel: nextReel }),
+      });
+      if (!res.ok) throw new Error('Failed to save 35mm film strip');
+      await loadAllData();
+      showToast(msg);
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setBusyMessage('');
+    }
+  };
+
+  const togglePhotoInFilmReel = async (photo: PhotoItem) => {
+    const normalizedSrc = normalizeApiUrl(photo.imageUrl);
+    const exists = filmReel.some(
+      (item) => normalizeApiUrl(item.src) === normalizedSrc || item.id === photo.id
+    );
+    const nextReel = exists
+      ? filmReel.filter(
+          (item) => normalizeApiUrl(item.src) !== normalizedSrc && item.id !== photo.id
+        )
+      : [...filmReel, { id: photo.id, src: photo.imageUrl, alt: photo.title }];
+    await saveFilmReelList(
+      nextReel,
+      exists ? 'Removed from 35mm film strip' : 'Added to 35mm film strip'
     );
   };
 
-  const handleSaveExif = async (photoId: string) => {
-    await fetch(`${API_BASE}/api/photos/${photoId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        exif: { camera: editCamera, lens: editLens },
-      }),
-    });
-    setEditingPhotoId(null);
-    flashStatus('Camera & Lens metadata synced');
+  const moveFilmReelItem = async (index: number, dir: -1 | 1) => {
+    const target = index + dir;
+    if (target < 0 || target >= filmReel.length) return;
+    const copy = [...filmReel];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(target, 0, moved);
+    await saveFilmReelList(copy, '35mm film order updated');
   };
 
-  const handleDeletePhoto = async (photoId: string) => {
-    await fetch(`${API_BASE}/api/photos/${photoId}`, { method: 'DELETE' });
-    flashStatus('Photo removed & synced');
+  const removeFilmReelItem = async (index: number) => {
+    const copy = filmReel.filter((_, idx) => idx !== index);
+    await saveFilmReelList(copy, 'Frame removed from 35mm strip');
   };
 
-  const handleSaveFilmReel = async (nextReel: FilmReelItem[], message: string) => {
-    setFilmReel(nextReel);
-    await fetch(`${API_BASE}/api/film-reel`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filmReel: nextReel }),
-    });
-    flashStatus(message);
-  };
-
-  const handleToggleReelPhoto = (src: string, alt: string) => {
-    const exists = filmReel.some((item) => item.src === src);
-    if (exists) {
-      if (filmReel.length <= 1) {
-        flashStatus('Keep at least 1 photo in the 35mm reel');
-        return;
-      }
-      void handleSaveFilmReel(
-        filmReel.filter((item) => item.src !== src),
-        `"${alt}" removed from 35mm film reel`
-      );
-    } else {
-      void handleSaveFilmReel(
-        [...filmReel, { id: `reel-${Date.now()}`, src, alt }],
-        `"${alt}" added to 35mm film reel`
-      );
-    }
-  };
-
-  const handleUploadFilmReelFrame = async (file: File) => {
+  const updateInquiryStatus = async (id: string, status: InquiryItem['status']) => {
+    setBusyMessage('Updating inquiry status...');
     try {
-      const dataBase64 = await fileToBase64(file);
-      const upRes = await fetch(`${API_BASE}/api/upload`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileName: file.name, dataBase64 }),
+      const res = await authFetch(`/api/inquiries/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
       });
-      if (!upRes.ok) throw new Error('Upload failed');
-      const { imageUrl } = await upRes.json();
-      const label = file.name.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ');
-      await handleSaveFilmReel(
-        [...filmReel, { id: `reel-${Date.now()}`, src: imageUrl, alt: label }],
-        `"${label}" uploaded to 35mm film reel`
-      );
-    } catch {
-      flashStatus('Failed to upload 35mm reel frame');
+      if (!res.ok) throw new Error('Failed to update inquiry');
+      await loadAllData();
+      showToast(`Inquiry marked ${status}`);
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setBusyMessage('');
     }
   };
 
-  const handleUpdateInquiryStatus = async (
-    inqId: string,
-    status: InquiryItem['status']
-  ) => {
-    await fetch(`${API_BASE}/api/inquiries/${inqId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
-    });
-  };
-
-  const topPhotos = useMemo(
+  const featuredPhotos = useMemo(() => photos.filter((p) => p.featured), [photos]);
+  const filteredPhotos = useMemo(
     () =>
-      photos
-        .filter((p) => p.featured)
-        .sort((a, b) => (a.featuredOrder ?? 99) - (b.featuredOrder ?? 99)),
-    [photos]
+      photoCategoryFilter === 'ALL'
+        ? photos
+        : photos.filter((p) => p.category === photoCategoryFilter),
+    [photos, photoCategoryFilter]
   );
-
-  const folderPhotos = useMemo(
-    () => photos.filter((p) => p.category === selectedFolder),
-    [photos, selectedFolder]
-  );
-
   const newInquiriesCount = useMemo(
     () => inquiries.filter((i) => i.status === 'NEW').length,
     [inquiries]
   );
 
-  return (
-    <div className="min-h-screen bg-[#0b0b0b] text-neutral-100 flex flex-col">
-      <div className="film-grain" />
+  // Loading auth gate
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#0B0B0B] text-[#F5F5F5] flex items-center justify-center relative">
+        <div className="film-grain" />
+        <div className="text-center space-y-3">
+          <div className="w-8 h-8 border border-[#EAE8E3]/40 border-t-[#EAE8E3] rounded-full animate-spin mx-auto" />
+          <p className="text-[11px] uppercase tracking-[0.25em] text-[#999999]">
+            Verifying Studio Access
+          </p>
+        </div>
+      </div>
+    );
+  }
 
-      {/* Top Monochrome Admin Header */}
-      <header className="sticky top-0 z-40 bg-[#0b0b0b]/95 border-b border-white/15 px-6 md:px-10 py-4">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <span className="font-serif text-xl font-bold tracking-[0.2em] text-white uppercase">
-              NICK SAMOGRAPHY
-            </span>
-            <span className="text-[10px] font-mono tracking-[0.3em] text-neutral-400 border border-white/20 px-2 py-0.5 uppercase">
-              ADMIN STUDIO
+  // Monochrome Admin Login & Forgot Password Gate
+  if (!token) {
+    return (
+      <div className="min-h-screen bg-[#0B0B0B] text-[#F5F5F5] flex flex-col justify-between relative selection:bg-[#EAE8E3] selection:text-[#0B0B0B]">
+        <div className="film-grain" />
+
+        <header className="border-b border-[#303030] px-6 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Camera className="w-4 h-4 text-[#EAE8E3]" />
+            <span className="text-[11px] uppercase tracking-[0.25em] text-[#EAE8E3]">
+              NICHOLAS SAMUEL — STUDIO ADMIN
             </span>
           </div>
+          <a
+            href={FRONTEND_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[11px] uppercase tracking-[0.2em] text-[#999999] hover:text-[#EAE8E3] flex items-center gap-1.5 transition-colors"
+          >
+            Public Portfolio <ExternalLink className="w-3 h-3" />
+          </a>
+        </header>
 
-          <div className="flex items-center gap-4 flex-wrap">
-            <div className="flex items-center gap-2 text-[10px] font-mono tracking-widest uppercase">
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  syncConnected ? 'bg-white' : 'bg-neutral-600'
-                }`}
-              />
-              <span className="text-neutral-300">
-                {syncConnected ? 'LIVE SYNC ACTIVE' : 'SYNC OFFLINE'}
-              </span>
+        <main className="flex-1 flex items-center justify-center px-4 py-12">
+          <div className="w-full max-w-md bg-[#141414] border border-[#303030] p-8 sm:p-10 space-y-6">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-[10px] uppercase tracking-[0.25em] text-[#999999]">
+                <Lock className="w-3.5 h-3.5" />
+                <span>SINGLE-USER ARCHIVE ACCESS</span>
+              </div>
+              <h1 className="font-serif text-3xl sm:text-4xl text-[#EAE8E3] tracking-tight">
+                {authView === 'login' ? 'Studio Sign In.' : 'Reset Password.'}
+              </h1>
+              <p className="text-xs text-[#999999] leading-relaxed">
+                {authView === 'login'
+                  ? 'Enter your administrator credentials to manage portfolios, 35mm film frames, and client inquiries.'
+                  : 'Request a 6-digit reset code to nicholassamuel2006@gmail.com and set a new password.'}
+              </p>
             </div>
 
+            {authError && (
+              <div className="border border-red-400/40 bg-red-950/30 px-3.5 py-2.5 text-xs text-red-200">
+                {authError}
+              </div>
+            )}
+            {authNotice && (
+              <div className="border border-[#EAE8E3]/30 bg-[#0B0B0B] px-3.5 py-2.5 text-xs text-[#EAE8E3]">
+                {authNotice}
+              </div>
+            )}
+
+            {authView === 'login' ? (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="block text-[10px] uppercase tracking-[0.22em] text-[#999999] mb-1.5">
+                    Username
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoComplete="username"
+                    value={loginUsername}
+                    onChange={(e) => setLoginUsername(e.target.value)}
+                    className="w-full bg-[#0B0B0B] border border-[#303030] px-3.5 py-2.5 text-sm text-[#F5F5F5] focus:outline-none focus:border-[#EAE8E3] transition-colors"
+                    placeholder="nick"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase tracking-[0.22em] text-[#999999] mb-1.5">
+                    Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    className="w-full bg-[#0B0B0B] border border-[#303030] px-3.5 py-2.5 text-sm text-[#F5F5F5] focus:outline-none focus:border-[#EAE8E3] transition-colors"
+                    placeholder="••••••••••••"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full bg-[#EAE8E3] text-[#0B0B0B] py-3 text-[11px] font-medium uppercase tracking-[0.22em] hover:bg-white transition-colors disabled:opacity-50"
+                >
+                  {authBusy ? 'Signing In...' : 'Enter Studio'}
+                </button>
+
+                <div className="pt-2 flex items-center justify-between border-t border-[#303030]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthError('');
+                      setAuthNotice('');
+                      setAuthView('forgot');
+                    }}
+                    className="text-[11px] uppercase tracking-[0.18em] text-[#999999] hover:text-[#EAE8E3] transition-colors"
+                  >
+                    Forgot Password?
+                  </button>
+                  <span className="text-[10px] uppercase tracking-[0.18em] text-[#666666]">
+                    Chennai · Archive
+                  </span>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-4">
+                <button
+                  type="button"
+                  onClick={handleSendResetCode}
+                  disabled={authBusy}
+                  className="w-full border border-[#EAE8E3] text-[#EAE8E3] py-2.5 text-[11px] uppercase tracking-[0.2em] hover:bg-[#EAE8E3] hover:text-[#0B0B0B] transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  {authBusy
+                    ? 'Sending Code...'
+                    : resetCodeSent
+                    ? 'Resend Reset Code to Mail'
+                    : 'Send Reset Code to Mail'}
+                </button>
+
+                <form onSubmit={handleResetPassword} className="space-y-4 pt-2 border-t border-[#303030]">
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.22em] text-[#999999] mb-1.5">
+                      6-Digit Reset Code
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value)}
+                      className="w-full bg-[#0B0B0B] border border-[#303030] px-3.5 py-2.5 text-sm tracking-[0.25em] text-[#F5F5F5] focus:outline-none focus:border-[#EAE8E3]"
+                      placeholder="000000"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.22em] text-[#999999] mb-1.5">
+                      New Password
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="w-full bg-[#0B0B0B] border border-[#303030] px-3.5 py-2.5 text-sm text-[#F5F5F5] focus:outline-none focus:border-[#EAE8E3]"
+                      placeholder="Minimum 6 characters"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={authBusy}
+                    className="w-full bg-[#EAE8E3] text-[#0B0B0B] py-3 text-[11px] font-medium uppercase tracking-[0.22em] hover:bg-white transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    {authBusy ? 'Updating...' : 'Update Password'}
+                  </button>
+                </form>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthError('');
+                    setAuthNotice('');
+                    setAuthView('login');
+                  }}
+                  className="text-[11px] uppercase tracking-[0.18em] text-[#999999] hover:text-[#EAE8E3] transition-colors"
+                >
+                  ← Back to Sign In
+                </button>
+              </div>
+            )}
+          </div>
+        </main>
+
+        {/* Bottom Max Verstappen Quote + F1 Track Miniature */}
+        <footer className="border-t border-[#303030] bg-[#0B0B0B]">
+          <div className="max-w-7xl mx-auto px-6 pt-8 pb-4 text-center">
+            <p className="font-serif italic text-lg sm:text-xl text-[#EAE8E3] max-w-3xl mx-auto">
+              “I always give everything I have on track. Every tenth of a second counts, and you never lift until the checkered flag.”
+            </p>
+            <p className="mt-2 text-[10px] uppercase tracking-[0.3em] text-[#999999]">
+              MAX VERSTAPPEN · #33 / #1
+            </p>
+          </div>
+          <F1TrackMiniature />
+        </footer>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#0B0B0B] text-[#F5F5F5] flex flex-col relative selection:bg-[#EAE8E3] selection:text-[#0B0B0B]">
+      <div className="film-grain" />
+
+      {/* Top Editorial Navigation Bar */}
+      <header className="sticky top-0 z-40 bg-[#0B0B0B]/95 backdrop-blur border-b border-[#303030]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-9 h-9 border border-[#303030] bg-[#141414] flex items-center justify-center">
+              <Camera className="w-4 h-4 text-[#EAE8E3]" />
+            </div>
+            <div>
+              <p className="text-[10px] uppercase tracking-[0.25em] text-[#999999]">
+                NICHOLAS SAMUEL · STUDIO ADMIN
+              </p>
+              <h1 className="font-serif text-xl sm:text-2xl text-[#EAE8E3] leading-none mt-0.5">
+                Archive &amp; Sync Control
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="hidden md:inline-flex items-center gap-1.5 border border-[#303030] bg-[#141414] px-3 py-1.5 text-[10px] uppercase tracking-[0.2em] text-[#999999]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#EAE8E3]" />
+              {adminUsername || 'nick'}
+            </span>
+
             <button
-              onClick={() => void fetchAll()}
-              className="p-2 border border-white/15 hover:border-white text-neutral-300 hover:text-white transition-colors"
-              title="Refresh Sync"
+              type="button"
+              onClick={loadAllData}
+              disabled={loading}
+              className="border border-[#303030] bg-[#141414] hover:border-[#EAE8E3] px-3 py-2 text-[10px] uppercase tracking-[0.2em] text-[#EAE8E3] flex items-center gap-1.5 transition-colors"
             >
-              <RefreshCw size={14} />
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Sync Now
             </button>
 
             <a
               href={FRONTEND_URL}
               target="_blank"
-              rel="noopener noreferrer"
-              className="px-4 py-2 border border-white/30 hover:bg-white hover:text-black text-[11px] font-mono tracking-[0.2em] uppercase transition-colors"
+              rel="noreferrer"
+              className="bg-[#EAE8E3] text-[#0B0B0B] hover:bg-white px-3.5 py-2 text-[10px] font-medium uppercase tracking-[0.2em] flex items-center gap-1.5 transition-colors"
             >
-              VIEW LIVE SITE →
+              View Live Site <ExternalLink className="w-3 h-3" />
             </a>
+
+            <button
+              type="button"
+              onClick={() => signOut()}
+              className="border border-[#303030] hover:border-[#EAE8E3] px-3 py-2 text-[10px] uppercase tracking-[0.2em] text-[#999999] hover:text-[#EAE8E3] flex items-center gap-1.5 transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
           </div>
         </div>
 
         {/* Navigation Tabs */}
-        <nav className="max-w-7xl mx-auto mt-4 pt-4 border-t border-white/10 flex flex-wrap items-center gap-2">
-          {[
-            { id: 'albums', label: 'FOLDER THUMBNAILS', icon: FolderOpen },
-            { id: 'photos', label: 'UPLOAD & PHOTOS', icon: Upload },
-            { id: 'top', label: `TOP PHOTOS (${topPhotos.length})`, icon: Star },
-            { id: 'reel', label: `35MM FILM PHOTOS (${filmReel.length})`, icon: Film },
-            {
-              id: 'inquiries',
-              label: `INQUIRIES (${inquiries.length})`,
-              badge: newInquiriesCount,
-              icon: Mail,
-            },
-          ].map((tab) => {
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex overflow-x-auto gap-1 border-t border-[#303030]/60">
+          {(
+            [
+              { id: 'folders', label: '01 — Folder Thumbnails', icon: FolderOpen, count: folders.length },
+              { id: 'photos', label: '02 — Portfolio Photos', icon: ImageIcon, count: photos.length },
+              { id: 'featured', label: '03 — Top Photos', icon: Star, count: featuredPhotos.length },
+              { id: 'filmreel', label: '04 — 35mm Film', icon: Film, count: filmReel.length },
+              { id: 'inquiries', label: '05 — Inquiries', icon: Mail, count: newInquiriesCount || inquiries.length },
+            ] as const
+          ).map((tab) => {
             const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
+            const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as TabKey)}
-                className={`inline-flex items-center gap-2 px-4 py-2 text-[11px] font-mono tracking-[0.2em] uppercase border transition-colors whitespace-nowrap ${
-                  isActive
-                    ? 'border-white bg-white text-black font-semibold'
-                    : 'border-white/15 bg-black/40 text-neutral-400 hover:text-white hover:border-white/40'
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-4 py-3 text-[11px] uppercase tracking-[0.18em] whitespace-nowrap flex items-center gap-2 border-b-2 transition-colors ${
+                  active
+                    ? 'border-[#EAE8E3] text-[#EAE8E3] bg-[#141414]'
+                    : 'border-transparent text-[#999999] hover:text-[#EAE8E3]'
                 }`}
               >
-                <Icon size={13} />
+                <Icon className="w-3.5 h-3.5" />
                 <span>{tab.label}</span>
-                {tab.badge ? (
-                  <span
-                    className={`px-1.5 py-0.5 text-[9px] ${
-                      isActive ? 'bg-black text-white' : 'bg-white text-black font-bold'
-                    }`}
-                  >
-                    {tab.badge} NEW
-                  </span>
-                ) : null}
+                <span className="text-[10px] text-[#999999] border border-[#303030] px-1.5 py-0.5">
+                  {tab.count}
+                </span>
               </button>
             );
           })}
-        </nav>
+        </div>
       </header>
 
-      {/* Status Toast */}
-      {statusMessage && (
-        <div className="fixed bottom-6 right-6 z-50 px-5 py-3 bg-white text-black text-xs font-mono tracking-wider uppercase border border-white shadow-2xl">
-          {statusMessage}
+      {/* Status Banners */}
+      {(busyMessage || toast || errorMsg) && (
+        <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 pt-4 space-y-2">
+          {busyMessage && (
+            <div className="border border-[#303030] bg-[#141414] px-4 py-2.5 text-xs text-[#EAE8E3] flex items-center gap-2">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              <span>{busyMessage}</span>
+            </div>
+          )}
+          {toast && (
+            <div className="border border-[#EAE8E3]/40 bg-[#141414] px-4 py-2.5 text-xs text-[#EAE8E3] flex items-center gap-2">
+              <Check className="w-3.5 h-3.5" />
+              <span>{toast}</span>
+            </div>
+          )}
+          {errorMsg && (
+            <div className="border border-red-400/50 bg-red-950/30 px-4 py-2.5 text-xs text-red-200 flex items-center justify-between">
+              <span>{errorMsg}</span>
+              <button type="button" onClick={() => setErrorMsg('')}>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-6 md:px-10 py-10">
-        {!syncConnected && (
-          <div className="mb-8 p-5 border border-white/25 bg-[#121212] text-xs font-mono text-neutral-300">
-            Sync API offline. Start it from <code className="text-white">nickadmin</code> with{' '}
-            <code className="text-white">npm run server</code> so uploads, folder thumbnails, top photos, and inquiries sync with the portfolio.
-          </div>
-        )}
-
-        {/* TAB 1: FOLDER THUMBNAILS */}
-        {activeTab === 'albums' && (
-          <section>
-            <div className="mb-8 pb-6 border-b border-white/10">
-              <span className="text-[10px] font-mono tracking-[0.35em] text-neutral-400 uppercase block mb-1">
-                // ALBUM COVERS
-              </span>
-              <h1 className="font-serif text-3xl sm:text-4xl font-bold uppercase tracking-tight text-white">
-                FOLDER THUMBNAILS
-              </h1>
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 space-y-10">
+        {/* 01 — FOLDER THUMBNAILS */}
+        {activeTab === 'folders' && (
+          <section className="space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#303030] pb-4">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.25em] text-[#999999]">
+                  01 — ALBUM COVERS
+                </p>
+                <h2 className="font-serif text-3xl text-[#EAE8E3] mt-1">Folder Thumbnails</h2>
+              </div>
+              <p className="text-xs text-[#999999]">
+                Upload a new cover image for any portfolio classification using + Add.
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {folders.map((folder) => {
-                const count = photos.filter((p) => p.category === folder.id).length;
-                return (
-                  <div
-                    key={folder.id}
-                    className="border border-white/15 bg-[#111111] overflow-hidden flex flex-col"
-                  >
-                    <div className="relative aspect-[4/3] bg-black overflow-hidden">
-                      <img
-                        src={folder.coverImage}
-                        alt={folder.name}
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-black/85 to-transparent flex items-end justify-between">
-                        <div>
-                          <h2 className="font-serif text-xl font-bold tracking-wider text-white uppercase">
-                            {folder.name}
-                          </h2>
-                          <span className="text-[10px] font-mono text-neutral-300">
-                            {count} PHOTOS
-                          </span>
+              {folders.map((folder) => (
+                <div
+                  key={folder.id}
+                  className="bg-[#141414] border border-[#303030] overflow-hidden flex flex-col"
+                >
+                  <div className="relative aspect-[4/3] bg-[#0B0B0B] overflow-hidden">
+                    <img
+                      src={normalizeApiUrl(folder.coverImage)}
+                      alt={folder.name}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
+                    <span className="absolute bottom-3 left-3 font-serif text-xl text-[#EAE8E3]">
+                      {folder.name}
+                    </span>
+                  </div>
+
+                  <div className="p-4 flex items-center justify-between gap-3 border-t border-[#303030]">
+                    <span className="text-[10px] uppercase tracking-[0.2em] text-[#999999]">
+                      {photos.filter((p) => p.category === folder.id).length} Frames
+                    </span>
+
+                    <input
+                      ref={(el) => {
+                        folderInputRefs.current[folder.id] = el;
+                      }}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleFolderCoverUpload(folder.id, file);
+                        e.target.value = '';
+                      }}
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => folderInputRefs.current[folder.id]?.click()}
+                      className="bg-[#EAE8E3] text-[#0B0B0B] hover:bg-white px-3.5 py-2 text-[10px] font-medium uppercase tracking-[0.2em] flex items-center gap-1.5 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Cover
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 02 — PORTFOLIO PHOTOS */}
+        {activeTab === 'photos' && (
+          <section className="space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#303030] pb-4">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.25em] text-[#999999]">
+                  02 — PORTFOLIO ARCHIVE
+                </p>
+                <h2 className="font-serif text-3xl text-[#EAE8E3] mt-1">
+                  Upload &amp; Manage Photos
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowPhotoAddForm((v) => !v)}
+                className="bg-[#EAE8E3] text-[#0B0B0B] hover:bg-white px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.2em] flex items-center gap-2 transition-colors"
+              >
+                {showPhotoAddForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                {showPhotoAddForm ? 'Close Form' : 'Add Photo'}
+              </button>
+            </div>
+
+            {showPhotoAddForm && (
+              <form
+                onSubmit={handleAddPortfolioPhoto}
+                className="bg-[#141414] border border-[#303030] p-6 space-y-5"
+              >
+                <div className="flex items-center justify-between border-b border-[#303030] pb-3">
+                  <span className="text-[11px] uppercase tracking-[0.22em] text-[#EAE8E3]">
+                    New Portfolio Photograph
+                  </span>
+                  <span className="text-[10px] uppercase tracking-[0.2em] text-[#999999]">
+                    Syncs immediately to public gallery
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-2">
+                      Image File *
+                    </label>
+                    <label className="border border-dashed border-[#303030] hover:border-[#EAE8E3] bg-[#0B0B0B] aspect-[4/3] flex flex-col items-center justify-center cursor-pointer overflow-hidden transition-colors">
+                      {newPreview ? (
+                        <img
+                          src={newPreview}
+                          alt="Preview"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="text-center p-4 space-y-2">
+                          <Upload className="w-5 h-5 text-[#EAE8E3] mx-auto" />
+                          <p className="text-[11px] uppercase tracking-[0.18em] text-[#999999]">
+                            Choose Photograph
+                          </p>
                         </div>
+                      )}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] || null;
+                          setNewFile(file);
+                          setNewPreview(file ? URL.createObjectURL(file) : '');
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-1.5">
+                        Title
+                      </label>
+                      <input
+                        type="text"
+                        value={newTitle}
+                        onChange={(e) => setNewTitle(e.target.value)}
+                        placeholder="e.g. Apex at Dawn"
+                        className="w-full bg-[#0B0B0B] border border-[#303030] px-3 py-2 text-sm text-[#F5F5F5] focus:outline-none focus:border-[#EAE8E3]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-1.5">
+                        Category
+                      </label>
+                      <select
+                        value={newCategory}
+                        onChange={(e) => setNewCategory(e.target.value as CategoryId)}
+                        className="w-full bg-[#0B0B0B] border border-[#303030] px-3 py-2 text-sm text-[#F5F5F5] focus:outline-none focus:border-[#EAE8E3]"
+                      >
+                        {CATEGORIES.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-1.5">
+                        Location
+                      </label>
+                      <input
+                        type="text"
+                        value={newLocation}
+                        onChange={(e) => setNewLocation(e.target.value)}
+                        className="w-full bg-[#0B0B0B] border border-[#303030] px-3 py-2 text-sm text-[#F5F5F5] focus:outline-none focus:border-[#EAE8E3]"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-1.5">
+                          Year
+                        </label>
+                        <input
+                          type="text"
+                          value={newYear}
+                          onChange={(e) => setNewYear(e.target.value)}
+                          className="w-full bg-[#0B0B0B] border border-[#303030] px-3 py-2 text-sm text-[#F5F5F5] focus:outline-none focus:border-[#EAE8E3]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-1.5">
+                          Aspect
+                        </label>
+                        <select
+                          value={newAspect}
+                          onChange={(e) =>
+                            setNewAspect(e.target.value as 'landscape' | 'portrait' | 'tall')
+                          }
+                          className="w-full bg-[#0B0B0B] border border-[#303030] px-3 py-2 text-sm text-[#F5F5F5] focus:outline-none focus:border-[#EAE8E3]"
+                        >
+                          <option value="portrait">Portrait</option>
+                          <option value="landscape">Landscape</option>
+                          <option value="tall">Tall</option>
+                        </select>
                       </div>
                     </div>
 
-                    <div className="p-4 flex items-center justify-between gap-3 border-t border-white/10">
-                      <label className="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 border border-white/25 hover:border-white hover:bg-white hover:text-black text-[10px] font-mono tracking-[0.2em] uppercase transition-colors">
-                        <Upload size={12} />
-                        <span>UPLOAD THUMBNAIL</span>
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-1.5">
+                        Camera Body
+                      </label>
+                      <input
+                        type="text"
+                        value={newExif.camera}
+                        onChange={(e) => setNewExif({ ...newExif, camera: e.target.value })}
+                        className="w-full bg-[#0B0B0B] border border-[#303030] px-3 py-2 text-sm text-[#F5F5F5] focus:outline-none focus:border-[#EAE8E3]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-1.5">
+                        Lens Used
+                      </label>
+                      <input
+                        type="text"
+                        value={newExif.lens}
+                        onChange={(e) => setNewExif({ ...newExif, lens: e.target.value })}
+                        className="w-full bg-[#0B0B0B] border border-[#303030] px-3 py-2 text-sm text-[#F5F5F5] focus:outline-none focus:border-[#EAE8E3]"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-4 pt-2">
+                      <label className="inline-flex items-center gap-2 text-xs text-[#EAE8E3] cursor-pointer">
                         <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) void handleFolderThumbnailUpload(folder.id, f);
-                          }}
+                          type="checkbox"
+                          checked={newFeatured}
+                          onChange={(e) => setNewFeatured(e.target.checked)}
+                          className="accent-[#EAE8E3]"
                         />
+                        <span>Also feature in Top Photos</span>
                       </label>
 
                       <button
-                        onClick={() => {
-                          setSelectedFolder(folder.id);
-                          setPhotoForm((prev) => ({ ...prev, category: folder.id }));
-                          setActiveTab('photos');
-                        }}
-                        className="text-[10px] font-mono tracking-[0.2em] text-neutral-400 hover:text-white uppercase"
+                        type="submit"
+                        className="bg-[#EAE8E3] text-[#0B0B0B] hover:bg-white px-6 py-2.5 text-[11px] font-medium uppercase tracking-[0.2em] flex items-center gap-2 transition-colors"
                       >
-                        OPEN FOLDER →
+                        <Plus className="w-3.5 h-3.5" />
+                        Upload &amp; Sync
                       </button>
+                    </div>
+                  </div>
+                </div>
+              </form>
+            )}
+
+            {/* Category Filter Pills */}
+            <div className="flex flex-wrap gap-2">
+              {(['ALL', ...CATEGORIES] as const).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setPhotoCategoryFilter(cat)}
+                  className={`px-3 py-1.5 text-[10px] uppercase tracking-[0.2em] border transition-colors ${
+                    photoCategoryFilter === cat
+                      ? 'bg-[#EAE8E3] text-[#0B0B0B] border-[#EAE8E3]'
+                      : 'bg-[#141414] text-[#999999] border-[#303030] hover:text-[#EAE8E3]'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredPhotos.map((photo) => {
+                const isEditing = editingPhotoId === photo.id;
+                return (
+                  <div
+                    key={photo.id}
+                    className="bg-[#141414] border border-[#303030] flex flex-col overflow-hidden"
+                  >
+                    <div className="relative aspect-[4/3] bg-[#0B0B0B] overflow-hidden">
+                      <img
+                        src={normalizeApiUrl(photo.imageUrl)}
+                        alt={photo.title}
+                        className="w-full h-full object-cover"
+                      />
+                      <span className="absolute top-2.5 left-2.5 bg-[#0B0B0B]/85 border border-[#303030] px-2 py-1 text-[9px] uppercase tracking-[0.2em] text-[#EAE8E3]">
+                        {photo.category}
+                      </span>
+                      {photo.featured && (
+                        <span className="absolute top-2.5 right-2.5 bg-[#EAE8E3] text-[#0B0B0B] px-2 py-1 text-[9px] font-medium uppercase tracking-[0.2em]">
+                          Top Photo
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
+                      <div>
+                        <h3 className="font-serif text-lg text-[#EAE8E3]">{photo.title}</h3>
+                        <p className="text-[11px] text-[#999999] mt-0.5">
+                          {photo.location} · {photo.year}
+                        </p>
+
+                        {isEditing ? (
+                          <div className="mt-3 space-y-2 border-t border-[#303030] pt-3">
+                            <input
+                              type="text"
+                              value={editExif.camera}
+                              onChange={(e) => setEditExif({ ...editExif, camera: e.target.value })}
+                              placeholder="Camera"
+                              className="w-full bg-[#0B0B0B] border border-[#303030] px-2.5 py-1.5 text-xs text-[#F5F5F5]"
+                            />
+                            <input
+                              type="text"
+                              value={editExif.lens}
+                              onChange={(e) => setEditExif({ ...editExif, lens: e.target.value })}
+                              placeholder="Lens"
+                              className="w-full bg-[#0B0B0B] border border-[#303030] px-2.5 py-1.5 text-xs text-[#F5F5F5]"
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => savePhotoExif(photo.id)}
+                                className="flex-1 bg-[#EAE8E3] text-[#0B0B0B] py-1.5 text-[10px] uppercase tracking-[0.2em]"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingPhotoId(null)}
+                                className="px-3 border border-[#303030] text-[10px] uppercase tracking-[0.2em] text-[#999999]"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="mt-2.5 text-[11px] text-[#999999] space-y-0.5">
+                            <p>Cam: {photo.exif?.camera || '—'}</p>
+                            <p>Lens: {photo.exif?.lens || '—'}</p>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#303030]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingPhotoId(photo.id);
+                            setEditExif(photo.exif || emptyExif());
+                          }}
+                          className="text-[10px] uppercase tracking-[0.18em] text-[#999999] hover:text-[#EAE8E3]"
+                        >
+                          Edit Gear
+                        </button>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleFeaturedPhoto(photo)}
+                            title="Toggle Top Photo"
+                            className={`p-1.5 border transition-colors ${
+                              photo.featured
+                                ? 'border-[#EAE8E3] bg-[#EAE8E3] text-[#0B0B0B]'
+                                : 'border-[#303030] text-[#999999] hover:text-[#EAE8E3]'
+                            }`}
+                          >
+                            <Star className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deletePhoto(photo.id)}
+                            title="Delete Photo"
+                            className="p-1.5 border border-[#303030] text-[#999999] hover:text-red-300 hover:border-red-400/50 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 );
@@ -598,418 +1375,154 @@ export function App() {
           </section>
         )}
 
-        {/* TAB 2: UPLOAD & PHOTOS (WITH CAMERA & LENS USED) */}
-        {activeTab === 'photos' && (
-          <section className="space-y-12">
-            {/* Upload Panel */}
-            <div className="border border-white/15 bg-[#111111] p-6 sm:p-8">
-              <div className="mb-6 pb-4 border-b border-white/10 flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] font-mono tracking-[0.35em] text-neutral-400 uppercase block mb-1">
-                    // ADD TO PORTFOLIO
-                  </span>
-                  <h2 className="font-serif text-2xl sm:text-3xl font-bold uppercase text-white">
-                    UPLOAD PHOTOGRAPH
-                  </h2>
-                </div>
+        {/* 03 — TOP PHOTOS (FEATURED) */}
+        {activeTab === 'featured' && (
+          <section className="space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#303030] pb-4">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.25em] text-[#999999]">
+                  03 — CURATED HIGHLIGHTS
+                </p>
+                <h2 className="font-serif text-3xl text-[#EAE8E3] mt-1">
+                  Top Photos ({featuredPhotos.length})
+                </h2>
               </div>
 
-              <form onSubmit={handleUploadPhoto} className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-                {/* File Drop / Preview */}
-                <div className="lg:col-span-4">
-                  <label className="flex flex-col items-center justify-center aspect-[4/3] border border-dashed border-white/30 hover:border-white bg-black/50 cursor-pointer overflow-hidden transition-colors">
-                    {uploadPreview ? (
-                      <img
-                        src={uploadPreview}
-                        alt="Preview"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="text-center p-6">
-                        <ImageIcon size={28} className="mx-auto mb-3 text-neutral-400" />
-                        <span className="text-xs font-mono tracking-[0.2em] text-white uppercase block">
-                          SELECT PHOTO FILE
-                        </span>
-                        <span className="text-[10px] text-neutral-500 mt-1 block">
-                          JPG, PNG, WEBP
-                        </span>
-                      </div>
-                    )}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      required
-                      onChange={handlePhotoFileChange}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
+              <button
+                type="button"
+                onClick={() => setShowFeaturedAddModal((v) => !v)}
+                className="bg-[#EAE8E3] text-[#0B0B0B] hover:bg-white px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.2em] flex items-center gap-2 transition-colors"
+              >
+                {showFeaturedAddModal ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                {showFeaturedAddModal ? 'Close' : 'Add Top Photo'}
+              </button>
+            </div>
 
-                {/* Metadata + Camera & Lens Used */}
-                <div className="lg:col-span-8 space-y-5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-[10px] font-mono tracking-[0.25em] text-neutral-400 uppercase mb-1.5">
-                        PHOTO TITLE *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={photoForm.title}
-                        onChange={(e) => setPhotoForm({ ...photoForm, title: e.target.value })}
-                        placeholder="e.g. Alpine Dusk"
-                        className="w-full bg-black/60 border border-white/15 focus:border-white px-3.5 py-2.5 text-sm text-white focus:outline-none"
-                      />
+            {showFeaturedAddModal && (
+              <form
+                onSubmit={handleAddFeaturedPhoto}
+                className="bg-[#141414] border border-[#303030] p-6 grid grid-cols-1 md:grid-cols-3 gap-6"
+              >
+                <label className="border border-dashed border-[#303030] hover:border-[#EAE8E3] bg-[#0B0B0B] aspect-[4/3] flex flex-col items-center justify-center cursor-pointer overflow-hidden">
+                  {featPreview ? (
+                    <img src={featPreview} alt="Featured preview" className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="text-center p-4 space-y-2">
+                      <Upload className="w-5 h-5 text-[#EAE8E3] mx-auto" />
+                      <p className="text-[11px] uppercase tracking-[0.18em] text-[#999999]">
+                        Select Top Photo
+                      </p>
                     </div>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      setFeatFile(f);
+                      setFeatPreview(f ? URL.createObjectURL(f) : '');
+                    }}
+                  />
+                </label>
 
-                    <div>
-                      <label className="block text-[10px] font-mono tracking-[0.25em] text-neutral-400 uppercase mb-1.5">
-                        FOLDER / ALBUM *
-                      </label>
-                      <select
-                        value={photoForm.category}
-                        onChange={(e) =>
-                          setPhotoForm({
-                            ...photoForm,
-                            category: e.target.value as CategoryId,
-                          })
-                        }
-                        className="w-full bg-black/60 border border-white/15 focus:border-white px-3.5 py-2.5 text-sm text-white focus:outline-none"
-                      >
-                        {folders.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {f.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-[10px] font-mono tracking-[0.25em] text-neutral-400 uppercase mb-1.5">
-                        LOCATION
-                      </label>
-                      <input
-                        type="text"
-                        value={photoForm.location}
-                        onChange={(e) =>
-                          setPhotoForm({ ...photoForm, location: e.target.value })
-                        }
-                        placeholder="e.g. Zermatt, Switzerland"
-                        className="w-full bg-black/60 border border-white/15 focus:border-white px-3.5 py-2.5 text-sm text-white focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-mono tracking-[0.25em] text-neutral-400 uppercase mb-1.5">
-                        YEAR
-                      </label>
-                      <input
-                        type="text"
-                        value={photoForm.year}
-                        onChange={(e) => setPhotoForm({ ...photoForm, year: e.target.value })}
-                        className="w-full bg-black/60 border border-white/15 focus:border-white px-3.5 py-2.5 text-sm text-white focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-mono tracking-[0.25em] text-neutral-400 uppercase mb-1.5">
-                        ASPECT RATIO
-                      </label>
-                      <select
-                        value={photoForm.aspectRatio}
-                        onChange={(e) =>
-                          setPhotoForm({
-                            ...photoForm,
-                            aspectRatio: e.target.value as 'landscape' | 'portrait' | 'tall',
-                          })
-                        }
-                        className="w-full bg-black/60 border border-white/15 focus:border-white px-3.5 py-2.5 text-sm text-white focus:outline-none"
-                      >
-                        <option value="landscape">Landscape (4:3)</option>
-                        <option value="portrait">Portrait (3:4)</option>
-                        <option value="tall">Tall (2:3)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Camera Used & Lens Used */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-white/10">
-                    <div>
-                      <label className="block text-[10px] font-mono tracking-[0.25em] text-white uppercase mb-1.5">
-                        CAMERA USED *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={photoForm.camera}
-                        onChange={(e) => setPhotoForm({ ...photoForm, camera: e.target.value })}
-                        placeholder="e.g. Sony A1"
-                        className="w-full bg-black/60 border border-white/25 focus:border-white px-3.5 py-2.5 text-sm text-white focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-mono tracking-[0.25em] text-white uppercase mb-1.5">
-                        LENS USED *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={photoForm.lens}
-                        onChange={(e) => setPhotoForm({ ...photoForm, lens: e.target.value })}
-                        placeholder="e.g. FE 70-200mm f/2.8 GM OSS II"
-                        className="w-full bg-black/60 border border-white/25 focus:border-white px-3.5 py-2.5 text-sm text-white focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <input
-                      type="text"
-                      value={photoForm.focalLength}
-                      onChange={(e) =>
-                        setPhotoForm({ ...photoForm, focalLength: e.target.value })
-                      }
-                      placeholder="Focal (50mm)"
-                      className="bg-black/60 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={photoForm.aperture}
-                      onChange={(e) => setPhotoForm({ ...photoForm, aperture: e.target.value })}
-                      placeholder="Aperture (f/1.4)"
-                      className="bg-black/60 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={photoForm.shutterSpeed}
-                      onChange={(e) =>
-                        setPhotoForm({ ...photoForm, shutterSpeed: e.target.value })
-                      }
-                      placeholder="Shutter (1/500s)"
-                      className="bg-black/60 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={photoForm.iso}
-                      onChange={(e) => setPhotoForm({ ...photoForm, iso: e.target.value })}
-                      placeholder="ISO (100)"
-                      className="bg-black/60 border border-white/15 px-3 py-2 text-xs text-white focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-                    <label className="inline-flex items-center gap-2.5 cursor-pointer text-xs font-mono text-neutral-300 uppercase">
-                      <input
-                        type="checkbox"
-                        checked={photoForm.featured}
-                        onChange={(e) =>
-                          setPhotoForm({ ...photoForm, featured: e.target.checked })
-                        }
-                        className="accent-white w-4 h-4"
-                      />
-                      <span>ADD TO TOP PHOTOS REEL</span>
+                <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-1.5">
+                      Title
                     </label>
-
+                    <input
+                      type="text"
+                      value={featTitle}
+                      onChange={(e) => setFeatTitle(e.target.value)}
+                      placeholder="e.g. Trackside Rain"
+                      className="w-full bg-[#0B0B0B] border border-[#303030] px-3 py-2 text-sm text-[#F5F5F5]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-1.5">
+                      Category
+                    </label>
+                    <select
+                      value={featCategory}
+                      onChange={(e) => setFeatCategory(e.target.value as CategoryId)}
+                      className="w-full bg-[#0B0B0B] border border-[#303030] px-3 py-2 text-sm text-[#F5F5F5]"
+                    >
+                      {CATEGORIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-1.5">
+                      Camera
+                    </label>
+                    <input
+                      type="text"
+                      value={featCamera}
+                      onChange={(e) => setFeatCamera(e.target.value)}
+                      className="w-full bg-[#0B0B0B] border border-[#303030] px-3 py-2 text-sm text-[#F5F5F5]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-1.5">
+                      Lens
+                    </label>
+                    <input
+                      type="text"
+                      value={featLens}
+                      onChange={(e) => setFeatLens(e.target.value)}
+                      className="w-full bg-[#0B0B0B] border border-[#303030] px-3 py-2 text-sm text-[#F5F5F5]"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex justify-end">
                     <button
                       type="submit"
-                      disabled={isUploading || !uploadFile}
-                      className="inline-flex items-center gap-2 px-7 py-3 bg-white text-black hover:bg-neutral-200 disabled:opacity-40 text-xs font-mono font-bold tracking-[0.2em] uppercase transition-colors"
+                      className="bg-[#EAE8E3] text-[#0B0B0B] hover:bg-white px-6 py-2.5 text-[11px] font-medium uppercase tracking-[0.2em] flex items-center gap-2"
                     >
-                      <Plus size={14} />
-                      <span>{isUploading ? 'SYNCING...' : 'UPLOAD & SYNC PHOTO'}</span>
+                      <Plus className="w-3.5 h-3.5" />
+                      Add to Top Photos
                     </button>
                   </div>
                 </div>
               </form>
-            </div>
-
-            {/* Folder Photos Browser */}
-            <div>
-              <div className="flex items-center justify-between gap-4 mb-6 flex-wrap">
-                <h3 className="font-serif text-2xl font-bold uppercase text-white">
-                  {selectedFolder} PHOTOS ({folderPhotos.length})
-                </h3>
-                <div className="flex items-center gap-2 overflow-x-auto">
-                  {folders.map((f) => (
-                    <button
-                      key={f.id}
-                      onClick={() => setSelectedFolder(f.id)}
-                      className={`px-3 py-1.5 text-[10px] font-mono tracking-[0.2em] uppercase border ${
-                        selectedFolder === f.id
-                          ? 'border-white bg-white text-black font-semibold'
-                          : 'border-white/15 text-neutral-400 hover:text-white'
-                      }`}
-                    >
-                      {f.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {folderPhotos.map((photo) => {
-                  const isEditing = editingPhotoId === photo.id;
-                  return (
-                    <div
-                      key={photo.id}
-                      className="border border-white/15 bg-[#111111] overflow-hidden flex flex-col"
-                    >
-                      <div className="relative aspect-[4/3] bg-black">
-                        <img
-                          src={photo.imageUrl}
-                          alt={photo.title}
-                          className="w-full h-full object-cover"
-                        />
-                        <button
-                          onClick={() => void handleToggleTopPhoto(photo)}
-                          title="Toggle Top Photo"
-                          className={`absolute top-3 right-3 p-2 border transition-colors ${
-                            photo.featured
-                              ? 'bg-white text-black border-white'
-                              : 'bg-black/70 text-white border-white/25 hover:border-white'
-                          }`}
-                        >
-                          <Star size={14} fill={photo.featured ? 'currentColor' : 'none'} />
-                        </button>
-                      </div>
-
-                      <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
-                        <div>
-                          <h4 className="font-serif text-base font-bold text-white">
-                            {photo.title}
-                          </h4>
-                          <p className="text-[11px] font-mono text-neutral-400 mt-0.5">
-                            {photo.location} • {photo.year}
-                          </p>
-                        </div>
-
-                        {isEditing ? (
-                          <div className="space-y-2 pt-2 border-t border-white/10">
-                            <input
-                              type="text"
-                              value={editCamera}
-                              onChange={(e) => setEditCamera(e.target.value)}
-                              placeholder="Camera Used"
-                              className="w-full bg-black border border-white/25 px-2.5 py-1.5 text-xs text-white"
-                            />
-                            <input
-                              type="text"
-                              value={editLens}
-                              onChange={(e) => setEditLens(e.target.value)}
-                              placeholder="Lens Used"
-                              className="w-full bg-black border border-white/25 px-2.5 py-1.5 text-xs text-white"
-                            />
-                            <div className="flex gap-2">
-                              <button
-                                onClick={() => void handleSaveExif(photo.id)}
-                                className="px-3 py-1 bg-white text-black text-[10px] font-mono uppercase font-bold"
-                              >
-                                SAVE
-                              </button>
-                              <button
-                                onClick={() => setEditingPhotoId(null)}
-                                className="px-3 py-1 border border-white/20 text-[10px] font-mono uppercase text-neutral-300"
-                              >
-                                CANCEL
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="pt-2 border-t border-white/10 text-[11px] font-mono text-neutral-300 space-y-1">
-                            <div className="flex items-center gap-1.5">
-                              <Camera size={11} className="text-neutral-500" />
-                              <span>{photo.exif.camera}</span>
-                            </div>
-                            <div className="text-neutral-400 truncate">{photo.exif.lens}</div>
-                          </div>
-                        )}
-
-                        <div className="flex items-center justify-between pt-2 border-t border-white/10">
-                          <div className="flex items-center gap-3">
-                            <button
-                              onClick={() => {
-                                setEditingPhotoId(photo.id);
-                                setEditCamera(photo.exif.camera);
-                                setEditLens(photo.exif.lens);
-                              }}
-                              className="text-[10px] font-mono tracking-wider text-neutral-300 hover:text-white uppercase"
-                            >
-                              EDIT GEAR
-                            </button>
-                            <button
-                              onClick={() =>
-                                void handleSetFolderCoverFromPhoto(photo.category, photo.imageUrl)
-                              }
-                              className="text-[10px] font-mono tracking-wider text-neutral-400 hover:text-white uppercase"
-                            >
-                              SET COVER
-                            </button>
-                          </div>
-
-                          <button
-                            onClick={() => void handleDeletePhoto(photo.id)}
-                            className="text-neutral-500 hover:text-white transition-colors"
-                            title="Delete Photo"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-        )}
-
-        {/* TAB 3: CUSTOMIZE TOP PHOTOS */}
-        {activeTab === 'top' && (
-          <section>
-            <div className="mb-8 pb-6 border-b border-white/10">
-              <span className="text-[10px] font-mono tracking-[0.35em] text-neutral-400 uppercase block mb-1">
-                // FEATURED WORK 35MM REEL
-              </span>
-              <h1 className="font-serif text-3xl sm:text-4xl font-bold uppercase text-white">
-                CUSTOMIZE TOP PHOTOS
-              </h1>
-              <p className="text-xs text-neutral-400 mt-2">
-                Select which photographs appear in the 35mm moving film reel on your portfolio. Changes sync immediately.
-              </p>
-            </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
               {photos.map((photo) => (
                 <div
                   key={photo.id}
-                  onClick={() => void handleToggleTopPhoto(photo)}
-                  className={`cursor-pointer border transition-colors overflow-hidden ${
-                    photo.featured
-                      ? 'border-white bg-[#171717]'
-                      : 'border-white/15 bg-[#0e0e0e] opacity-70 hover:opacity-100'
+                  className={`bg-[#141414] border overflow-hidden flex flex-col ${
+                    photo.featured ? 'border-[#EAE8E3]' : 'border-[#303030]'
                   }`}
                 >
-                  <div className="relative aspect-[3/2]">
+                  <div className="aspect-[4/3] bg-[#0B0B0B] overflow-hidden">
                     <img
-                      src={photo.imageUrl}
+                      src={normalizeApiUrl(photo.imageUrl)}
                       alt={photo.title}
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute top-3 right-3 px-2.5 py-1 bg-black/80 border border-white/25 text-[10px] font-mono uppercase flex items-center gap-1.5">
-                      <Star size={11} fill={photo.featured ? 'white' : 'none'} />
-                      <span>{photo.featured ? 'TOP PHOTO' : 'ADD TO TOP'}</span>
-                    </div>
                   </div>
-                  <div className="p-4 flex items-center justify-between">
+                  <div className="p-4 flex items-center justify-between gap-3">
                     <div>
-                      <h3 className="font-serif text-sm font-bold text-white">{photo.title}</h3>
-                      <span className="text-[10px] font-mono text-neutral-400">
-                        {photo.category} • {photo.exif.camera}
-                      </span>
+                      <p className="font-serif text-base text-[#EAE8E3]">{photo.title}</p>
+                      <p className="text-[10px] uppercase tracking-[0.18em] text-[#999999]">
+                        {photo.category}
+                      </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleFeaturedPhoto(photo)}
+                      className={`px-3 py-1.5 text-[10px] uppercase tracking-[0.18em] border transition-colors ${
+                        photo.featured
+                          ? 'bg-[#EAE8E3] text-[#0B0B0B] border-[#EAE8E3]'
+                          : 'border-[#303030] text-[#EAE8E3] hover:border-[#EAE8E3]'
+                      }`}
+                    >
+                      {photo.featured ? 'Featured ✓' : '+ Feature'}
+                    </button>
                   </div>
                 </div>
               ))}
@@ -1017,109 +1530,168 @@ export function App() {
           </section>
         )}
 
-        {/* TAB 4: 35MM HERO FILM REEL CUSTOMIZER */}
-        {activeTab === 'reel' && (
-          <section className="space-y-10">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-white/10">
+        {/* 04 — 35MM FILM STRIP */}
+        {activeTab === 'filmreel' && (
+          <section className="space-y-8">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#303030] pb-4">
               <div>
-                <span className="text-[10px] font-mono tracking-[0.35em] text-neutral-400 uppercase block mb-1">
-                  // HERO BACKGROUND STRIPS
-                </span>
-                <h1 className="font-serif text-3xl sm:text-4xl font-bold uppercase text-white">
-                  35MM FILM REEL PHOTOS
-                </h1>
-                <p className="text-xs text-neutral-400 mt-2">
-                  Choose which photos run in the 35mm film strips on your Hero page, or upload new frames directly.
+                <p className="text-[10px] uppercase tracking-[0.25em] text-[#999999]">
+                  04 — HERO CONTACT SHEET
                 </p>
+                <h2 className="font-serif text-3xl text-[#EAE8E3] mt-1">
+                  35mm Film Strip ({filmReel.length} Frames)
+                </h2>
               </div>
 
-              <label className="cursor-pointer inline-flex items-center gap-2 px-5 py-2.5 bg-white text-black hover:bg-neutral-200 text-[11px] font-mono font-bold tracking-[0.2em] uppercase transition-colors shrink-0">
-                <Upload size={13} />
-                <span>UPLOAD 35MM FRAME</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleUploadFilmReelFrame(f);
-                  }}
-                />
-              </label>
+              <button
+                type="button"
+                onClick={() => setShowFilmReelAddModal((v) => !v)}
+                className="bg-[#EAE8E3] text-[#0B0B0B] hover:bg-white px-4 py-2.5 text-[11px] font-medium uppercase tracking-[0.2em] flex items-center gap-2 transition-colors"
+              >
+                {showFilmReelAddModal ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                {showFilmReelAddModal ? 'Close' : 'Add 35mm Frame'}
+              </button>
             </div>
 
-            {/* Active 35mm Reel Strip */}
-            <div>
-              <h2 className="font-serif text-lg font-bold uppercase text-white mb-4">
-                ACTIVE 35MM FRAMES ({filmReel.length})
-              </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
+            {showFilmReelAddModal && (
+              <form
+                onSubmit={handleAddFilmReelUpload}
+                className="bg-[#141414] border border-[#303030] p-6 grid grid-cols-1 md:grid-cols-3 gap-6 items-center"
+              >
+                <label className="border border-dashed border-[#303030] hover:border-[#EAE8E3] bg-[#0B0B0B] aspect-[3/2] flex flex-col items-center justify-center cursor-pointer overflow-hidden">
+                  {reelPreview ? (
+                    <img src={reelPreview} alt="Film frame preview" className="w-full h-full object-cover grayscale" />
+                  ) : (
+                    <div className="text-center p-4 space-y-2">
+                      <Upload className="w-5 h-5 text-[#EAE8E3] mx-auto" />
+                      <p className="text-[11px] uppercase tracking-[0.18em] text-[#999999]">
+                        Choose 35mm Frame
+                      </p>
+                    </div>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      setReelFile(f);
+                      setReelPreview(f ? URL.createObjectURL(f) : '');
+                    }}
+                  />
+                </label>
+
+                <div className="md:col-span-2 space-y-4">
+                  <div>
+                    <label className="block text-[10px] uppercase tracking-[0.2em] text-[#999999] mb-1.5">
+                      Frame Caption / Alt
+                    </label>
+                    <input
+                      type="text"
+                      value={reelAlt}
+                      onChange={(e) => setReelAlt(e.target.value)}
+                      placeholder="e.g. Max Verstappen — Pit Lane"
+                      className="w-full bg-[#0B0B0B] border border-[#303030] px-3 py-2 text-sm text-[#F5F5F5]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="bg-[#EAE8E3] text-[#0B0B0B] hover:bg-white px-6 py-2.5 text-[11px] font-medium uppercase tracking-[0.2em] inline-flex items-center gap-2"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add to 35mm Strip
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Active 35mm Strip */}
+            <div className="space-y-3">
+              <p className="text-[10px] uppercase tracking-[0.22em] text-[#999999]">
+                Active Hero Film Strip Order
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {filmReel.map((item, idx) => (
                   <div
-                    key={item.id}
-                    className="group relative border border-white/25 bg-[#111111] overflow-hidden"
+                    key={`${item.id}-${idx}`}
+                    className="bg-[#141414] border border-[#303030] overflow-hidden"
                   >
-                    <div className="aspect-[3/2] bg-black">
+                    <div className="relative aspect-[3/2] bg-[#0B0B0B]">
                       <img
-                        src={item.src.startsWith('/') ? `${FRONTEND_URL}${item.src}` : item.src}
+                        src={normalizeApiUrl(item.src)}
                         alt={item.alt}
-                        className="w-full h-full object-cover filter grayscale"
+                        className="w-full h-full object-cover grayscale"
                       />
-                    </div>
-                    <div className="p-2.5 flex items-center justify-between gap-2 border-t border-white/10">
-                      <span className="text-[10px] font-mono text-neutral-300 truncate">
-                        {String(idx + 1).padStart(2, '0')}A • {item.alt}
+                      <span className="absolute top-2 left-2 bg-[#0B0B0B]/85 px-2 py-0.5 text-[9px] font-mono text-[#EAE8E3]">
+                        {String(idx + 1).padStart(2, '0')}A
                       </span>
-                      <button
-                        onClick={() => handleToggleReelPhoto(item.src, item.alt)}
-                        title="Remove from 35mm Reel"
-                        className="text-neutral-400 hover:text-white shrink-0"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                    </div>
+                    <div className="p-3 flex items-center justify-between gap-2">
+                      <span className="text-xs text-[#EAE8E3] truncate">{item.alt}</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => moveFilmReelItem(idx, -1)}
+                          className="p-1 border border-[#303030] text-[#999999] hover:text-[#EAE8E3]"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveFilmReelItem(idx, 1)}
+                          className="p-1 border border-[#303030] text-[#999999] hover:text-[#EAE8E3]"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeFilmReelItem(idx)}
+                          className="p-1 border border-[#303030] text-[#999999] hover:text-red-300"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
               </div>
             </div>
 
-            {/* Pick from Portfolio Photos */}
-            <div>
-              <h2 className="font-serif text-lg font-bold uppercase text-white mb-4">
-                ADD / REMOVE FROM PORTFOLIO ARCHIVE
-              </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+            {/* Pick from Existing Portfolio */}
+            <div className="space-y-3 pt-4 border-t border-[#303030]">
+              <p className="text-[10px] uppercase tracking-[0.22em] text-[#999999]">
+                Toggle Existing Portfolio Photographs
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
                 {photos.map((photo) => {
-                  const inReel = filmReel.some((r) => r.src === photo.imageUrl);
+                  const inReel = filmReel.some(
+                    (f) =>
+                      normalizeApiUrl(f.src) === normalizeApiUrl(photo.imageUrl) ||
+                      f.id === photo.id
+                  );
                   return (
-                    <div
+                    <button
                       key={photo.id}
-                      onClick={() => handleToggleReelPhoto(photo.imageUrl, photo.title)}
-                      className={`cursor-pointer border transition-colors overflow-hidden ${
-                        inReel
-                          ? 'border-white bg-[#171717]'
-                          : 'border-white/15 bg-[#0e0e0e] opacity-75 hover:opacity-100'
+                      type="button"
+                      onClick={() => togglePhotoInFilmReel(photo)}
+                      className={`text-left border overflow-hidden transition-colors ${
+                        inReel ? 'border-[#EAE8E3] bg-[#141414]' : 'border-[#303030] bg-[#0B0B0B]'
                       }`}
                     >
-                      <div className="relative aspect-[3/2]">
+                      <div className="aspect-[3/2] overflow-hidden">
                         <img
-                          src={photo.imageUrl}
+                          src={normalizeApiUrl(photo.imageUrl)}
                           alt={photo.title}
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-cover grayscale"
                         />
-                        <div className="absolute top-2 right-2 px-2 py-0.5 bg-black/85 border border-white/25 text-[9px] font-mono uppercase">
-                          {inReel ? 'IN 35MM ✓' : '+ ADD'}
-                        </div>
                       </div>
-                      <div className="p-3">
-                        <div className="font-serif text-xs font-bold text-white truncate">
-                          {photo.title}
-                        </div>
-                        <div className="text-[10px] font-mono text-neutral-400">
-                          {photo.category}
-                        </div>
+                      <div className="p-2.5 flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[#EAE8E3] truncate">{photo.title}</span>
+                        <span className="text-[9px] uppercase tracking-[0.15em] text-[#999999]">
+                          {inReel ? 'In Strip' : '+ Add'}
+                        </span>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -1127,94 +1699,94 @@ export function App() {
           </section>
         )}
 
-        {/* TAB 5: INQUIRIES INBOX & DIRECT CONTACT */}
+        {/* 05 — CLIENT INQUIRIES */}
         {activeTab === 'inquiries' && (
-          <section>
-            <div className="mb-8 pb-6 border-b border-white/10">
-              <span className="text-[10px] font-mono tracking-[0.35em] text-neutral-400 uppercase block mb-1">
-                // LIVE CLIENT REQUESTS
-              </span>
-              <h1 className="font-serif text-3xl sm:text-4xl font-bold uppercase text-white">
-                BOOKING &amp; CONTACT INQUIRIES
-              </h1>
+          <section className="space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#303030] pb-4">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.25em] text-[#999999]">
+                  05 — BOOKING REQUESTS
+                </p>
+                <h2 className="font-serif text-3xl text-[#EAE8E3] mt-1">
+                  Client Inquiries ({inquiries.length})
+                </h2>
+              </div>
+              <p className="text-xs text-[#999999]">
+                Bookings submitted on the public site appear here automatically.
+              </p>
             </div>
 
             {inquiries.length === 0 ? (
-              <div className="border border-white/15 bg-[#111111] p-12 text-center">
-                <Mail size={28} className="mx-auto mb-3 text-neutral-500" />
-                <p className="font-serif text-xl text-white uppercase mb-1">NO INQUIRIES YET</p>
-                <p className="text-xs text-neutral-400">
-                  Requests submitted on your portfolio Booking or Contact forms will appear here automatically.
-                </p>
+              <div className="border border-[#303030] bg-[#141414] p-12 text-center text-xs uppercase tracking-[0.2em] text-[#999999]">
+                No inquiries received yet.
               </div>
             ) : (
               <div className="space-y-4">
                 {inquiries.map((inq) => {
                   const isEmail = inq.contactInfo.includes('@');
-                  const contactHref = isEmail
-                    ? `mailto:${inq.contactInfo}?subject=${encodeURIComponent(
-                        `Re: Your Nicksamography Inquiry (${inq.service})`
-                      )}&body=${encodeURIComponent(
-                        `Hi ${inq.clientName},\n\nThank you for reaching out regarding ${inq.service}. `
-                      )}`
-                    : `tel:${inq.contactInfo.replace(/\s+/g, '')}`;
-
+                  const isPhone = /^[\d+\s()-]{7,}$/.test(inq.contactInfo.trim());
                   return (
                     <div
                       key={inq.id}
-                      className="border border-white/15 bg-[#111111] p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+                      className="bg-[#141414] border border-[#303030] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
                     >
-                      <div className="space-y-2 flex-1">
-                        <div className="flex flex-wrap items-center gap-3">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <h3 className="font-serif text-xl text-[#EAE8E3]">{inq.clientName}</h3>
+                          <span className="border border-[#303030] px-2 py-0.5 text-[9px] uppercase tracking-[0.2em] text-[#999999]">
+                            {inq.service}
+                          </span>
                           <span
-                            className={`text-[9px] font-mono tracking-[0.2em] px-2 py-0.5 border uppercase ${
+                            className={`px-2 py-0.5 text-[9px] uppercase tracking-[0.2em] ${
                               inq.status === 'NEW'
-                                ? 'bg-white text-black border-white font-bold'
-                                : 'border-white/25 text-neutral-400'
+                                ? 'bg-[#EAE8E3] text-[#0B0B0B]'
+                                : 'border border-[#303030] text-[#999999]'
                             }`}
                           >
                             {inq.status}
                           </span>
-                          <span className="text-[10px] font-mono text-neutral-400 uppercase">
-                            {inq.source} • {new Date(inq.createdAt).toLocaleString()}
-                          </span>
                         </div>
-
-                        <h3 className="font-serif text-xl font-bold text-white">
-                          {inq.clientName} — <span className="text-neutral-300">{inq.service}</span>
-                        </h3>
-
-                        <div className="flex flex-wrap gap-4 text-xs font-mono text-neutral-300">
-                          <span>CONTACT: {inq.contactInfo}</span>
-                          {inq.preferredDate && <span>DATE: {inq.preferredDate}</span>}
-                          {inq.location && <span>LOCATION: {inq.location}</span>}
-                          {inq.budget && <span>BUDGET: {inq.budget}</span>}
-                        </div>
-
-                        <p className="text-sm text-neutral-300 font-light pt-1">
-                          {inq.projectDescription}
+                        <p className="text-xs text-[#999999]">
+                          {inq.contactInfo}
+                          {inq.preferredDate ? ` · Date: ${inq.preferredDate}` : ''}
+                          {inq.location ? ` · ${inq.location}` : ''}
                         </p>
+                        {inq.projectDescription && (
+                          <p className="text-sm text-[#F5F5F5]/90 pt-1">{inq.projectDescription}</p>
+                        )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-3 shrink-0">
-                        <a
-                          href={contactHref}
-                          onClick={() => void handleUpdateInquiryStatus(inq.id, 'CONTACTED')}
-                          className="inline-flex items-center gap-2 px-5 py-2.5 bg-white text-black hover:bg-neutral-200 text-[11px] font-mono font-bold tracking-[0.2em] uppercase transition-colors"
-                        >
-                          {isEmail ? <Mail size={13} /> : <Phone size={13} />}
-                          <span>CONTACT PERSON</span>
-                        </a>
-
-                        {inq.status === 'NEW' && (
-                          <button
-                            onClick={() => void handleUpdateInquiryStatus(inq.id, 'CONTACTED')}
-                            className="inline-flex items-center gap-1.5 px-4 py-2.5 border border-white/25 hover:border-white text-[11px] font-mono tracking-[0.2em] uppercase text-neutral-300 hover:text-white transition-colors"
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isEmail && (
+                          <a
+                            href={`mailto:${inq.contactInfo}`}
+                            className="border border-[#303030] hover:border-[#EAE8E3] px-3 py-2 text-[10px] uppercase tracking-[0.18em] text-[#EAE8E3] flex items-center gap-1.5"
                           >
-                            <Check size={13} />
-                            <span>MARK CONTACTED</span>
-                          </button>
+                            <Mail className="w-3.5 h-3.5" /> Email
+                          </a>
                         )}
+                        {isPhone && (
+                          <a
+                            href={`tel:${inq.contactInfo}`}
+                            className="border border-[#303030] hover:border-[#EAE8E3] px-3 py-2 text-[10px] uppercase tracking-[0.18em] text-[#EAE8E3] flex items-center gap-1.5"
+                          >
+                            <Phone className="w-3.5 h-3.5" /> Call
+                          </a>
+                        )}
+                        {(['NEW', 'CONTACTED', 'ARCHIVED'] as const).map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => updateInquiryStatus(inq.id, st)}
+                            className={`px-3 py-2 text-[10px] uppercase tracking-[0.18em] border transition-colors ${
+                              inq.status === st
+                                ? 'bg-[#EAE8E3] text-[#0B0B0B] border-[#EAE8E3]'
+                                : 'border-[#303030] text-[#999999] hover:text-[#EAE8E3]'
+                            }`}
+                          >
+                            {st}
+                          </button>
+                        ))}
                       </div>
                     </div>
                   );
@@ -1224,6 +1796,19 @@ export function App() {
           </section>
         )}
       </main>
+
+      {/* Full-Bottom Max Verstappen Quote & Animated F1 Track Miniature */}
+      <footer className="mt-12 border-t border-[#303030] bg-[#0B0B0B]">
+        <div className="max-w-7xl mx-auto px-6 pt-10 pb-4 text-center">
+          <p className="font-serif italic text-xl sm:text-2xl text-[#EAE8E3] max-w-3xl mx-auto leading-relaxed">
+            “I always give everything I have on track. Every tenth of a second counts, and you never lift until the checkered flag.”
+          </p>
+          <p className="mt-2.5 text-[10px] uppercase tracking-[0.3em] text-[#999999]">
+            MAX VERSTAPPEN · #33 / #1
+          </p>
+        </div>
+        <F1TrackMiniature />
+      </footer>
     </div>
   );
 }

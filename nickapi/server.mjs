@@ -71,6 +71,83 @@ function normalizeStoredUrls(store, publicBase) {
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
+const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'nick';
+const DEFAULT_ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'maxverstappen33';
+const RESET_RECIPIENT_EMAIL = process.env.ADMIN_EMAIL || 'nicholassamuel2006@gmail.com';
+const TOKEN_SECRET = process.env.AUTH_SECRET || 'nicksamography-studio-secret-2026';
+
+function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password, stored) {
+  if (!stored || !stored.includes(':')) return false;
+  const [salt, key] = stored.split(':');
+  const derived = crypto.scryptSync(password, salt, 64);
+  const keyBuf = Buffer.from(key, 'hex');
+  return keyBuf.length === derived.length && crypto.timingSafeEqual(keyBuf, derived);
+}
+
+function signToken(username) {
+  const payload = Buffer.from(
+    JSON.stringify({ username, iat: Date.now(), exp: Date.now() + 7 * 24 * 60 * 60 * 1000 })
+  ).toString('base64url');
+  const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyToken(token) {
+  if (!token || !token.includes('.')) return null;
+  const [payload, sig] = token.split('.');
+  const expected = crypto.createHmac('sha256', TOKEN_SECRET).update(payload).digest('base64url');
+  if (sig !== expected) return null;
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (decoded.exp && Date.now() > decoded.exp) return null;
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function requireAdmin(req, res) {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const user = verifyToken(token);
+  if (!user) {
+    sendJson(req, res, 401, { error: 'Unauthorized — admin login required' });
+    return null;
+  }
+  return user;
+}
+
+async function sendResetEmail(code) {
+  const resendKey = process.env.RESEND_API_KEY;
+  if (resendKey) {
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: process.env.RESEND_FROM || 'Nick Samography Studio <onboarding@resend.dev>',
+        to: [RESET_RECIPIENT_EMAIL],
+        subject: 'Nick Samography Admin — Password Reset Code',
+        text: `Your admin password reset code is: ${code}\n\nThis code expires in 15 minutes.`,
+      }),
+    });
+    if (!resp.ok) {
+      const errText = await resp.text();
+      throw new Error(`Email delivery failed: ${errText}`);
+    }
+    return { delivered: true };
+  }
+  console.log(`[Password Reset] Code for ${RESET_RECIPIENT_EMAIL}: ${code}`);
+  return { delivered: false };
+}
+
 const DEFAULT_FILM_REEL = [
   { id: 'reel-1', src: '/images/reel/verstappen-1.jpg', alt: 'Max Verstappen Red Bull Racing' },
   { id: 'reel-2', src: '/images/reel/reel-madras-circuit.jpg', alt: 'Madras International Circuit' },
@@ -370,12 +447,29 @@ const INITIAL_STORE = {
 
 function readStore() {
   if (!fs.existsSync(STORE_PATH)) {
-    fs.writeFileSync(STORE_PATH, JSON.stringify(INITIAL_STORE, null, 2));
-    return structuredClone(INITIAL_STORE);
+    const seeded = {
+      ...structuredClone(INITIAL_STORE),
+      adminAuth: {
+        username: ADMIN_USERNAME,
+        passwordHash: hashPassword(DEFAULT_ADMIN_PASSWORD),
+        resetCode: null,
+        resetExpiresAt: 0,
+      },
+    };
+    fs.writeFileSync(STORE_PATH, JSON.stringify(seeded, null, 2));
+    return seeded;
   }
   const parsed = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8'));
   if (!Array.isArray(parsed.filmReel)) {
     parsed.filmReel = structuredClone(DEFAULT_FILM_REEL);
+  }
+  if (!parsed.adminAuth || !parsed.adminAuth.passwordHash) {
+    parsed.adminAuth = {
+      username: ADMIN_USERNAME,
+      passwordHash: hashPassword(DEFAULT_ADMIN_PASSWORD),
+      resetCode: null,
+      resetExpiresAt: 0,
+    };
   }
   return parsed;
 }
@@ -498,15 +592,81 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // GET portfolio (folders + photos + filmReel)
+    // ADMIN AUTH ROUTES
+    if (req.method === 'POST' && pathname === '/api/auth/login') {
+      const { username = '', password = '' } = await readBody(req);
+      const store = readStore();
+      const validUser =
+        username.trim().toLowerCase() === store.adminAuth.username.toLowerCase();
+      const validPass = verifyPassword(password, store.adminAuth.passwordHash);
+      if (!validUser || !validPass) {
+        sendJson(req, res, 401, { error: 'Invalid username or password' });
+        return;
+      }
+      const token = signToken(store.adminAuth.username);
+      sendJson(req, res, 200, { token, username: store.adminAuth.username });
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/auth/me') {
+      const user = requireAdmin(req, res);
+      if (!user) return;
+      sendJson(req, res, 200, { username: user.username });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/forgot-password') {
+      const store = readStore();
+      const code = String(crypto.randomInt(100000, 999999));
+      store.adminAuth.resetCode = code;
+      store.adminAuth.resetExpiresAt = Date.now() + 15 * 60 * 1000;
+      writeStore(store);
+
+      const emailResult = await sendResetEmail(code);
+      sendJson(req, res, 200, {
+        ok: true,
+        email: RESET_RECIPIENT_EMAIL,
+        delivered: emailResult.delivered,
+        message: emailResult.delivered
+          ? `Reset code sent to ${RESET_RECIPIENT_EMAIL}`
+          : `Reset code generated for ${RESET_RECIPIENT_EMAIL} (configure RESEND_API_KEY on Render to deliver via email).`,
+      });
+      return;
+    }
+
+    if (req.method === 'POST' && pathname === '/api/auth/reset-password') {
+      const { code = '', newPassword = '' } = await readBody(req);
+      const store = readStore();
+      if (
+        !store.adminAuth.resetCode ||
+        String(code).trim() !== store.adminAuth.resetCode ||
+        Date.now() > (store.adminAuth.resetExpiresAt || 0)
+      ) {
+        sendJson(req, res, 400, { error: 'Invalid or expired reset code' });
+        return;
+      }
+      if (typeof newPassword !== 'string' || newPassword.length < 6) {
+        sendJson(req, res, 400, { error: 'Password must be at least 6 characters' });
+        return;
+      }
+      store.adminAuth.passwordHash = hashPassword(newPassword);
+      store.adminAuth.resetCode = null;
+      store.adminAuth.resetExpiresAt = 0;
+      writeStore(store);
+      sendJson(req, res, 200, { ok: true, message: 'Password updated successfully' });
+      return;
+    }
+
+    // GET portfolio (folders + photos + filmReel) — public for nickfrontend
     if (req.method === 'GET' && pathname === '/api/portfolio') {
       const store = readStore();
       sendJson(req, res, 200, normalizeStoredUrls(store, publicBase));
       return;
     }
 
-    // PUT / PATCH 35mm film reel selection
+    // PUT / PATCH 35mm film reel selection (Admin protected)
     if ((req.method === 'PUT' || req.method === 'PATCH') && pathname === '/api/film-reel') {
+      if (!requireAdmin(req, res)) return;
       const body = await readBody(req);
       const store = readStore();
       if (Array.isArray(body.filmReel)) {
@@ -519,8 +679,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // POST upload image file
+    // POST upload image file (Admin protected)
     if (req.method === 'POST' && pathname === '/api/upload') {
+      if (!requireAdmin(req, res)) return;
       const { fileName = 'photo.jpg', dataBase64 } = await readBody(req);
       if (!dataBase64 || typeof dataBase64 !== 'string') {
         sendJson(req, res, 400, { error: 'Missing dataBase64' });
@@ -535,8 +696,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // PATCH folder thumbnail
+    // PATCH folder thumbnail (Admin protected)
     if (req.method === 'PATCH' && pathname.startsWith('/api/folders/')) {
+      if (!requireAdmin(req, res)) return;
       const folderId = decodeURIComponent(pathname.replace('/api/folders/', ''));
       const body = await readBody(req);
       const store = readStore();
@@ -554,8 +716,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // POST new photo
+    // POST new photo (Admin protected)
     if (req.method === 'POST' && pathname === '/api/photos') {
+      if (!requireAdmin(req, res)) return;
       const body = await readBody(req);
       const store = readStore();
       const newPhoto = {
@@ -585,8 +748,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // PATCH existing photo (toggle top photo, update camera/lens, etc.)
+    // PATCH existing photo (Admin protected)
     if (req.method === 'PATCH' && pathname.startsWith('/api/photos/')) {
+      if (!requireAdmin(req, res)) return;
       const photoId = decodeURIComponent(pathname.replace('/api/photos/', ''));
       const body = await readBody(req);
       const store = readStore();
@@ -616,8 +780,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // DELETE photo
+    // DELETE photo (Admin protected)
     if (req.method === 'DELETE' && pathname.startsWith('/api/photos/')) {
+      if (!requireAdmin(req, res)) return;
       const photoId = decodeURIComponent(pathname.replace('/api/photos/', ''));
       const store = readStore();
       store.photos = store.photos.filter((p) => p.id !== photoId);
@@ -627,8 +792,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // GET inquiries
+    // GET inquiries (Admin protected)
     if (req.method === 'GET' && pathname === '/api/inquiries') {
+      if (!requireAdmin(req, res)) return;
       const store = readStore();
       sendJson(req, res, 200, { inquiries: store.inquiries });
       return;
@@ -658,8 +824,9 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // PATCH inquiry status
+    // PATCH inquiry status (Admin protected)
     if (req.method === 'PATCH' && pathname.startsWith('/api/inquiries/')) {
+      if (!requireAdmin(req, res)) return;
       const inqId = decodeURIComponent(pathname.replace('/api/inquiries/', ''));
       const body = await readBody(req);
       const store = readStore();
